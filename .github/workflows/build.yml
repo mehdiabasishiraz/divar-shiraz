@@ -85,8 +85,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 12
-                  versionName = "12.0"
+                  versionCode = 13
+                  versionName = "13.0"
               }
 
               buildTypes {
@@ -128,10 +128,15 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
               <application
                   android:allowBackup="true"
                   android:label="اسطوره | فیلتر شیراز"
                   android:icon="@drawable/ic_asotureh_logo"
+                  android:roundIcon="@drawable/ic_asotureh_logo"
                   android:supportsRtl="true"
                   android:theme="@style/Theme.DivarFilter">
                   <activity
@@ -142,6 +147,10 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
+                  <service
+                      android:name=".AdMonitorService"
+                      android:exported="false"
+                      android:foregroundServiceType="dataSync" />
               </application>
           </manifest>
           EOF
@@ -160,42 +169,65 @@ jobs:
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
+              <!-- Outer dark crimson shield -->
               <path
-                  android:fillColor="#7F0000"
-                  android:pathData="M54,4 L98,28 L98,72 L54,104 L10,72 L10,28 Z"/>
-              <path
-                  android:fillColor="#C62828"
-                  android:pathData="M54,12 L90,32 L90,68 L54,94 L18,68 L18,32 Z"/>
+                  android:fillColor="#5D0000"
+                  android:pathData="M54,3 L99,24 C99,55 88,85 54,105 C20,85 9,55 9,24 Z"/>
+              <!-- Gold border -->
               <path
                   android:fillColor="#FFD54F"
-                  android:pathData="M54,18 L72,39 L63,39 L54,28 L45,39 L36,39 Z"/>
+                  android:pathData="M54,8 L94,27 C94,55 84,81 54,99.5 C24,81 14,55 14,27 Z"/>
+              <!-- Inner crimson body -->
+              <path
+                  android:fillColor="#9E0000"
+                  android:pathData="M54,12 L90,29 C90,54 81,78 54,95 C27,78 18,54 18,29 Z"/>
+              <!-- Modern crown / roof -->
+              <path
+                  android:fillColor="#FFD54F"
+                  android:pathData="M30,40 L42,26 L54,36 L66,26 L78,40 L72,45 L66,36 L54,46 L42,36 L36,45 Z"/>
+              <!-- Golden star -->
+              <path
+                  android:fillColor="#FFF3C4"
+                  android:pathData="M54,14 L56.8,20.2 L63.5,20.9 L58.4,25.5 L59.8,32 L54,28.8 L48.2,32 L49.6,25.5 L44.5,20.9 L51.2,20.2 Z"/>
+              <!-- Stylized building / A monogram -->
               <path
                   android:fillColor="#FFFFFF"
-                  android:pathData="M54,38 L73,79 L63,79 L58.5,68 L49.5,68 L45,79 L35,79 Z M54,50 L58.5,61 L49.5,61 Z"/>
+                  android:pathData="M54,45 L78,88 L67,88 L62.2,77 L45.8,77 L41,88 L30,88 Z M54,57 L59.5,69 L48.5,69 Z"/>
+              <!-- Gold accent pillars -->
               <path
                   android:fillColor="#FFC107"
-                  android:pathData="M26,45 L33,45 L33,75 L26,75 Z"/>
+                  android:pathData="M24,48 L30,48 L30,78 L24,78 Z"/>
               <path
                   android:fillColor="#FFC107"
-                  android:pathData="M75,45 L82,45 L82,75 L75,75 Z"/>
+                  android:pathData="M78,48 L84,48 L84,78 L78,78 Z"/>
+              <!-- Bottom gold chevron -->
               <path
                   android:fillColor="#FFD54F"
-                  android:pathData="M54,5 L56.7,11 L63,11.7 L58.3,16 L59.5,22 L54,19 L48.5,22 L49.7,16 L45,11.7 L51.3,11 Z"/>
+                  android:pathData="M40,84 L54,93 L68,84 L64,80 L54,86.5 L44,80 Z"/>
           </vector>
           EOF
 
           cat << 'EOF' > app/src/main/java/com/example/divarfilter/MainActivity.kt
           package com.example.divarfilter
 
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
           import android.content.Context
           import android.content.Intent
           import android.content.SharedPreferences
+          import android.content.pm.PackageManager
           import android.net.Uri
+          import android.os.Build
           import android.os.Bundle
+          import android.os.IBinder
           import androidx.activity.ComponentActivity
           import androidx.activity.compose.setContent
           import androidx.compose.foundation.Image
           import androidx.compose.foundation.background
+          import androidx.compose.foundation.border
           import androidx.compose.foundation.clickable
           import androidx.compose.foundation.isSystemInDarkTheme
           import androidx.compose.foundation.layout.*
@@ -203,6 +235,7 @@ jobs:
           import androidx.compose.foundation.lazy.LazyListState
           import androidx.compose.foundation.lazy.items
           import androidx.compose.foundation.lazy.rememberLazyListState
+          import androidx.compose.foundation.shape.CircleShape
           import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.material.icons.Icons
           import androidx.compose.material.icons.filled.CheckCircle
@@ -221,17 +254,24 @@ jobs:
           import androidx.compose.ui.text.style.TextOverflow
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
+          import androidx.core.app.NotificationCompat
+          import androidx.core.content.ContextCompat
           import androidx.lifecycle.ViewModel
           import androidx.lifecycle.viewModelScope
           import androidx.lifecycle.viewmodel.compose.viewModel
           import coil.compose.AsyncImage
+          import com.google.gson.Gson
           import com.google.gson.JsonArray
           import com.google.gson.JsonElement
           import com.google.gson.JsonObject
+          import com.google.gson.reflect.TypeToken
+          import kotlinx.coroutines.CoroutineScope
           import kotlinx.coroutines.Dispatchers
           import kotlinx.coroutines.Job
+          import kotlinx.coroutines.SupervisorJob
           import kotlinx.coroutines.async
           import kotlinx.coroutines.awaitAll
+          import kotlinx.coroutines.cancel
           import kotlinx.coroutines.coroutineScope
           import kotlinx.coroutines.delay
           import kotlinx.coroutines.flow.MutableStateFlow
@@ -243,6 +283,7 @@ jobs:
           import kotlinx.coroutines.sync.withPermit
           import kotlinx.coroutines.withContext
           import okhttp3.OkHttpClient
+          import okhttp3.Request
           import okhttp3.logging.HttpLoggingInterceptor
           import retrofit2.Response
           import retrofit2.Retrofit
@@ -252,11 +293,12 @@ jobs:
           import retrofit2.http.POST
           import retrofit2.http.Path
           import java.util.concurrent.TimeUnit
+          import kotlin.random.Random
 
           fun JsonObject.str(key: String): String? {
               val el = get(key) ?: return null
               if (el.isJsonNull) return null
-              return try { el.asString } catch (e: Exception) { null }
+              return try { el.asString } catch (_: Exception) { null }
           }
 
           fun JsonObject.obj(key: String): JsonObject? {
@@ -267,6 +309,12 @@ jobs:
           fun JsonObject.arr(key: String): JsonArray? {
               val el = get(key) ?: return null
               return if (el.isJsonArray) el.asJsonArray else null
+          }
+
+          enum class DealType(val title: String) {
+              SALE("فروش"),
+              RENT("رهن و اجاره"),
+              EXCHANGE("معاوضه")
           }
 
           object PriceParser {
@@ -354,7 +402,7 @@ jobs:
               const val DAY_MS = 24 * 60 * 60 * 1000L
               private const val GRACE_MS = 15 * 60 * 1000L
 
-              private fun normalize(s: String): String {
+              fun normalize(s: String): String {
                   return PriceParser.normalizeDigits(s)
                       .replace("\u200c", " ")
                       .replace("\u200f", "")
@@ -445,7 +493,7 @@ jobs:
                   return result
               }
 
-              private fun parseRelativeLabel(label: String, nowMs: Long): Pair<Boolean, Long>? {
+              fun parseRelativeLabel(label: String, nowMs: Long): Pair<Boolean, Long>? {
                   if (label.isBlank()) return null
                   val n = normalize(label)
                   if (n.contains("لحظاتی پیش") || n.contains("لحظه پیش") ||
@@ -475,15 +523,13 @@ jobs:
                   return null
               }
 
-              /**
-               * بررسی قطعی قدیمی‌تر بودن از ۲۴ ساعت (برای توقف پیمایش صفحات)
-               */
               fun isDefinitelyOlderThan24h(timeHint: String): Boolean {
                   if (timeHint.isBlank()) return false
                   val n = normalize(timeHint)
                   if (n.contains("لحظاتی پیش") || n.contains("لحظه پیش") ||
                       n.contains("دقیقه پیش") || n.contains("ساعت پیش") ||
-                      n.contains("امروز") || n.contains("نیم ساعت")
+                      n.contains("امروز") || n.contains("نیم ساعت") ||
+                      n.contains("همین حالا") || n.contains("هم اکنون")
                   ) return false
                   if (n.contains("دیروز") || n.contains("روز پیش") || n.contains("روز قبل") ||
                       n.contains("هفته پیش") || n.contains("هفته قبل") ||
@@ -521,8 +567,10 @@ jobs:
               val imageUrl: String?,
               val url: String,
               val fullText: String,
+              val dealType: DealType = DealType.SALE,
               val createdAtMs: Long = System.currentTimeMillis(),
-              val isReviewed: Boolean = false
+              val isReviewed: Boolean = false,
+              val isNew: Boolean = false
           )
 
           interface DivarApi {
@@ -542,7 +590,10 @@ jobs:
                   "عدم همکاری", "آژانس", "بنگاه", "مشاور", "دفتر املاک",
                   "همکاری با املاک", "کد ملک", "کد فایل", "فایلینگ",
                   "کارشناس", "تیم فروش", "مجتمع املاک", "هلدینگ",
-                  "پروفایل مشاور", "بنگاه املاک", "مسکن"
+                  "پروفایل مشاور", "بنگاه املاک", "مسکن",
+                  "مشاور شما", "مشاورتان", "راهنمای شما", "راهنما شما",
+                  "راهنمایتان", "کارشناس شما", "مشاور فروش", "کارشناس فروش",
+                  "تیم مشاوره", "مشاوره فروش", "مشاوره خرید"
               )
 
               private val englishBrokerKeywords = listOf(
@@ -592,8 +643,8 @@ jobs:
                   "اجاره اتاق", "اجاره‌ی اتاق", "اجاره یک اتاق", "اتاق اجاره",
                   "اتاق برای اجاره", "اتاق مجردی", "هم اتاقی", "هم‌اتاقی",
                   "اتاق مشترک", "اجاره اتاق خواب",
-                  "همخونه", "هم خانه", "هم‌خانه", "همخانگی", "هم‌خانگی",
-                  "همخانه", "هم خونه"
+                  "همخونه", "هم خونه", "همخانه", "هم خانه", "هم‌خانه", "هم‌خونه",
+                  "همخانگی", "هم خانگی", "هم‌خانگی", "خوابگاه", "پانسیون"
               )
 
               fun normalize(text: String): String {
@@ -639,22 +690,149 @@ jobs:
               object Retry : VerifyResult()
           }
 
+          object AdCacheManager {
+              private val gson = Gson()
+              private var prefs: SharedPreferences? = null
+
+              val adsFlow = MutableStateFlow<List<AdItem>>(emptyList())
+              val newAdsCountFlow = MutableStateFlow(0)
+              val progressFlow = MutableStateFlow("در حال آماده‌سازی...")
+
+              val knownTokens = mutableSetOf<String>()
+              val rejectedTokens = mutableSetOf<String>()
+              val newTokens = mutableSetOf<String>()
+
+              private val lock = Any()
+
+              fun init(context: Context) {
+                  synchronized(lock) {
+                      if (prefs != null) return
+                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v13", Context.MODE_PRIVATE)
+                      loadCacheLocked()
+                  }
+              }
+
+              private fun loadCacheLocked() {
+                  try {
+                      val json = prefs?.getString("cached_ads_v13", null) ?: return
+                      val type = object : TypeToken<List<AdItem>>() {}.type
+                      val list: List<AdItem> = gson.fromJson(json, type) ?: emptyList()
+                      val now = System.currentTimeMillis()
+                      val valid = list.filter { now - it.createdAtMs <= TimeFilter.DAY_MS }
+                      val reviewedSet = prefs?.getStringSet("reviewed", emptySet()) ?: emptySet()
+                      val newSet = prefs?.getStringSet("new_tokens", emptySet()) ?: emptySet()
+                      val restored = valid.map {
+                          it.copy(
+                              isReviewed = reviewedSet.contains(it.token),
+                              isNew = newSet.contains(it.token)
+                          )
+                      }
+                      adsFlow.value = restored
+                      knownTokens.addAll(restored.map { it.token })
+                      newTokens.addAll(newSet)
+                      newAdsCountFlow.value = restored.count { it.isNew }
+                  } catch (_: Exception) { }
+              }
+
+              fun saveCache(ads: List<AdItem>) {
+                  synchronized(lock) {
+                      adsFlow.value = ads
+                      try {
+                          prefs?.edit()?.putString("cached_ads_v13", gson.toJson(ads))?.apply()
+                      } catch (_: Exception) { }
+                  }
+              }
+
+              fun addValidAds(newAds: List<AdItem>, fromBackground: Boolean): Boolean {
+                  synchronized(lock) {
+                      val now = System.currentTimeMillis()
+                      val current = adsFlow.value.filter { now - it.createdAtMs <= TimeFilter.DAY_MS }.toMutableList()
+                      val existingTokens = current.map { it.token }.toMutableSet()
+                      var addedAny = false
+                      for (ad in newAds) {
+                          knownTokens.add(ad.token)
+                          if (!existingTokens.contains(ad.token)) {
+                              val marked = ad.copy(
+                                  isNew = true,
+                                  isReviewed = false
+                              )
+                              current.add(marked)
+                              newTokens.add(ad.token)
+                              addedAny = true
+                          }
+                      }
+                      if (addedAny) {
+                          newAdsCountFlow.value = current.count { it.isNew }
+                          saveCache(current)
+                          try {
+                              prefs?.edit()?.putStringSet("new_tokens", newTokens)?.apply()
+                          } catch (_: Exception) { }
+                      }
+                      return addedAny
+                  }
+              }
+
+              fun toggleReviewed(token: String) {
+                  synchronized(lock) {
+                      val reviewedSet = prefs?.getStringSet("reviewed", emptySet())?.toMutableSet() ?: mutableSetOf()
+                      val current = adsFlow.value.map { ad ->
+                          if (ad.token == token) {
+                              val newStatus = !ad.isReviewed
+                              if (newStatus) reviewedSet.add(token) else reviewedSet.remove(token)
+                              ad.copy(isReviewed = newStatus)
+                          } else ad
+                      }
+                      prefs?.edit()?.putStringSet("reviewed", reviewedSet)?.apply()
+                      saveCache(current)
+                  }
+              }
+
+              fun clearNewBadges() {
+                  synchronized(lock) {
+                      newTokens.clear()
+                      prefs?.edit()?.putStringSet("new_tokens", emptySet())?.apply()
+                      val current = adsFlow.value.map { it.copy(isNew = false) }
+                      newAdsCountFlow.value = 0
+                      saveCache(current)
+                  }
+              }
+
+              fun markTokenRejected(token: String) {
+                  synchronized(lock) {
+                      rejectedTokens.add(token)
+                  }
+              }
+
+              fun isKnownOrRejected(token: String): Boolean {
+                  synchronized(lock) {
+                      return knownTokens.contains(token) || rejectedTokens.contains(token)
+                  }
+              }
+          }
+
           class DivarRepository {
               private val filter = AdFilter()
+              private val gson = Gson()
+
+              private val userAgents = listOf(
+                  "Mozilla/5.0 (Linux; Android 13; SM-S908B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36",
+                  "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36",
+                  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Mobile/15E148 Safari/604.1",
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+              )
 
               private val okHttp: OkHttpClient = OkHttpClient.Builder()
                   .connectTimeout(25, TimeUnit.SECONDS)
                   .readTimeout(25, TimeUnit.SECONDS)
                   .addInterceptor { chain ->
+                      val ua = userAgents[Random.nextInt(userAgents.size)]
                       val req = chain.request().newBuilder()
-                          .addHeader(
-                              "User-Agent",
-                              "Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                          )
+                          .addHeader("User-Agent", ua)
                           .addHeader("Accept", "application/json, text/plain, */*")
                           .addHeader("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
                           .addHeader("Origin", "https://divar.ir")
                           .addHeader("Referer", "https://divar.ir/")
+                          .addHeader("Cache-Control", "no-cache")
                           .build()
                       chain.proceed(req)
                   }
@@ -731,24 +909,25 @@ jobs:
                   onProgress: (String) -> Unit = {}
               ): List<RawPost> = withContext(Dispatchers.IO) {
                   val categories = listOf(
-                      "apartment-sell" to false,
-                      "apartment-rent" to true,
-                      "house-sell" to false,
-                      "house-rent" to true,
-                      "land-sell" to false,
-                      "land-rent" to true,
-                      "store-sell" to false,
-                      "store-rent" to true,
-                      "office-sell" to false,
-                      "office-rent" to true
+                      Triple("apartment-sell", false, DealType.SALE),
+                      Triple("apartment-rent", true, DealType.RENT),
+                      Triple("house-sell", false, DealType.SALE),
+                      Triple("house-rent", true, DealType.RENT),
+                      Triple("land-sell", false, DealType.SALE),
+                      Triple("land-rent", true, DealType.RENT),
+                      Triple("store-sell", false, DealType.SALE),
+                      Triple("store-rent", true, DealType.RENT),
+                      Triple("office-sell", false, DealType.SALE),
+                      Triple("office-rent", true, DealType.RENT),
+                      Triple("real-estate", null, DealType.EXCHANGE)
                   )
                   val all = mutableListOf<RawPost>()
                   val seen = mutableSetOf<String>()
-                  val maxPagesPerCategory = 20 // سقف ایمنی؛ عملاً تا رسیدن به آگهی‌های قدیمی‌تر از ۲۴ ساعت متوقف می‌شود
+                  val maxPagesPerCategory = 12
 
-                  for ((i, pair) in categories.withIndex()) {
-                      val cat = pair.first
-                      val isRentCat = pair.second
+                  for ((i, triple) in categories.withIndex()) {
+                      val cat = triple.first
+                      val isRentCat = triple.second
                       var paginationData: JsonObject? = null
                       var page = 1
                       var stopCategory = false
@@ -772,6 +951,10 @@ jobs:
                           try {
                               val response = api.searchAds(body)
                               if (!response.isSuccessful) {
+                                  if (response.code() == 429) {
+                                      delay(3500L)
+                                      continue
+                                  }
                                   stopCategory = true
                               } else {
                                   val root = response.body()
@@ -782,47 +965,39 @@ jobs:
                                       if (posts.isEmpty()) {
                                           stopCategory = true
                                       } else {
-                                          // اگر همه آگهی‌های صفحه قطعاً قدیمی‌تر از ۲۴ ساعت باشند، دیگر صفحه بعدی را نگیر
-                                          val oldCount = posts.count {
-                                              TimeFilter.isDefinitelyOlderThan24h(it.timeHintText)
-                                          }
                                           var added = 0
                                           for (p in posts) {
-                                              if (TimeFilter.isDefinitelyOlderThan24h(p.timeHintText)) continue
                                               if (seen.add(p.token)) {
                                                   all.add(p)
                                                   added++
                                               }
                                           }
-
-                                          if (oldCount == posts.size || oldCount >= posts.size - 1) {
+                                          val nextPag = extractPaginationData(root)
+                                          val hasMore = extractHasMore(root)
+                                          if (nextPag == null || hasMore == false || added == 0) {
                                               stopCategory = true
                                           } else {
-                                              val nextPag = extractPaginationData(root)
-                                              val hasMore = extractHasMore(root)
-                                              if (nextPag == null || hasMore == false || added == 0) {
-                                                  stopCategory = true
-                                              } else {
-                                                  paginationData = nextPag
-                                                  page++
-                                                  delay(220)
-                                              }
+                                              paginationData = nextPag
+                                              page++
+                                              delay(280)
                                           }
                                       }
                                   }
                               }
                           } catch (_: Exception) {
+                              delay(1200)
                               stopCategory = true
                           }
                       }
-                      delay(200)
+                      delay(220)
                   }
                   all
               }
 
               suspend fun verifyCandidate(
                   raw: RawPost,
-                  nowMs: Long
+                  nowMs: Long,
+                  fallbackDealType: DealType? = null
               ): VerifyResult = withContext(Dispatchers.IO) {
                   if (!filter.passes(raw.fullText)) return@withContext VerifyResult.Rejected
                   if (TimeFilter.isDefinitelyOlderThan24h(raw.timeHintText)) {
@@ -850,7 +1025,49 @@ jobs:
                       }
                   }
 
+                  // fallback to HTML if API failed
+                  var htmlCheckedBusiness = false
+                  var htmlDescription = ""
+                  if (detailList.isEmpty() && networkFailed) {
+                      val html = fetchHtmlPage(raw.token)
+                      if (html != null) {
+                          val hn = filter.normalize(html)
+                          if (hn.contains("مشاور املاک") || hn.contains("پروفایل مشاور") ||
+                              hn.contains("official_store") || hn.contains("business_data") ||
+                              hn.contains("real_estate_consultant") || hn.contains("مشاور شما")
+                          ) {
+                              htmlCheckedBusiness = true
+                          }
+                          htmlDescription = html
+                          networkFailed = false
+                      }
+                  }
+
+                  if (htmlCheckedBusiness) return@withContext VerifyResult.Rejected
+
                   if (detailList.isEmpty()) {
+                      if (!networkFailed && htmlDescription.isNotBlank()) {
+                          val combined = (raw.fullText + " " + htmlDescription).trim()
+                          if (!filter.passes(combined)) return@withContext VerifyResult.Rejected
+                          val dealType = detectDealType(raw, emptyList(), combined, fallbackDealType)
+                          if (dealType == DealType.SALE) {
+                              val p = PriceParser.parsePriceString(raw.price)
+                              if (p != null && p < 5_000_000_000.0) return@withContext VerifyResult.Rejected
+                          }
+                          return@withContext VerifyResult.Valid(
+                              AdItem(
+                                  token = raw.token,
+                                  title = raw.title,
+                                  subtitle = raw.subtitle,
+                                  price = raw.price,
+                                  imageUrl = raw.imageUrl,
+                                  url = "https://divar.ir/v/${raw.token}",
+                                  fullText = combined,
+                                  dealType = dealType,
+                                  createdAtMs = nowMs
+                              )
+                          )
+                      }
                       return@withContext if (networkFailed) VerifyResult.Retry else VerifyResult.Rejected
                   }
 
@@ -903,8 +1120,9 @@ jobs:
                   if (!timeResult.first) return@withContext VerifyResult.Rejected
                   val createdAt = timeResult.second
 
-                  val isRent = detectIsRent(raw, detailList, combined)
-                  if (!isRent) {
+                  val dealType = detectDealType(raw, detailList, combined, fallbackDealType)
+
+                  if (dealType == DealType.SALE) {
                       val candidates = mutableListOf<String>()
                       if (raw.price != "قیمت نامشخص" && raw.price.isNotBlank()) candidates.add(raw.price)
                       if (!detailPrice.isNullOrBlank()) candidates.add(detailPrice)
@@ -926,23 +1144,32 @@ jobs:
                           imageUrl = raw.imageUrl,
                           url = "https://divar.ir/v/${raw.token}",
                           fullText = combined,
+                          dealType = dealType,
                           createdAtMs = createdAt
                       )
                   )
               }
 
-              private fun detectIsRent(
+              private fun detectDealType(
                   raw: RawPost,
                   details: List<JsonObject>,
-                  combined: String
-              ): Boolean {
-                  if (raw.isRentCategory == true) return true
+                  combined: String,
+                  hint: DealType?
+              ): DealType {
+                  val n = filter.normalize(combined)
+                  if (n.contains("معاوضه") || n.contains("تهاتر") ||
+                      n.contains("تبدیل به ملک") || n.contains("تبدیل به آپارتمان") ||
+                      n.contains("معاوضه ملک")
+                  ) return DealType.EXCHANGE
 
-                  val head = filter.normalize(raw.title + " " + raw.subtitle)
-                  if (head.contains("فروش") && !head.contains("اجاره") && !head.contains("رهن")) return false
-                  if (head.contains("اجاره") || head.contains("رهن") ||
-                      head.contains("ودیعه") || head.contains("اجاره‌ای")
-                  ) return true
+                  if (raw.isRentCategory == true) return DealType.RENT
+                  if (raw.isRentCategory == false) {
+                      val head = filter.normalize(raw.title + " " + raw.subtitle)
+                      if (head.contains("اجاره") || head.contains("رهن") || head.contains("ودیعه")) {
+                          return DealType.RENT
+                      }
+                      return DealType.SALE
+                  }
 
                   val catValues = mutableListOf<String>()
                   fun scanCat(el: JsonElement) {
@@ -963,22 +1190,37 @@ jobs:
                   }
                   details.forEach { scanCat(it) }
                   val catJoined = catValues.joinToString(" ")
-                  if (catJoined.contains("rent") || catJoined.contains("رهن") || catJoined.contains("اجاره")) return true
-                  if (catJoined.contains("sell") || catJoined.contains("buy") || catJoined.contains("فروش")) return false
+                  if (catJoined.contains("rent") || catJoined.contains("رهن") || catJoined.contains("اجاره")) return DealType.RENT
+                  if (catJoined.contains("sell") || catJoined.contains("buy") || catJoined.contains("فروش")) return DealType.SALE
 
-                  val n = filter.normalize(combined)
-                  if (n.contains("ودیعه") || n.contains("رهن کامل") ||
-                      n.contains("اجاره ماهانه") || n.contains("اجاره سالانه") ||
-                      n.contains("رهن و اجاره")
-                  ) return true
-                  if (n.contains("قیمت فروش") || n.contains("فروش فوری") || n.contains("برای فروش")) return false
-                  return raw.isRentCategory == true
+                  val head = filter.normalize(raw.title + " " + raw.subtitle)
+                  if (head.contains("اجاره") || head.contains("رهن") || head.contains("ودیعه")) return DealType.RENT
+                  if (head.contains("فروش")) return DealType.SALE
+                  return hint ?: DealType.SALE
+              }
+
+              private fun fetchHtmlPage(token: String): String? {
+                  return try {
+                      val req = Request.Builder()
+                          .url("https://divar.ir/v/$token")
+                          .header("User-Agent", userAgents[Random.nextInt(userAgents.size)])
+                          .header("Accept", "text/html,application/xhtml+xml")
+                          .header("Accept-Language", "fa-IR,fa;q=0.9")
+                          .build()
+                      okHttp.newCall(req).execute().use { resp ->
+                          if (resp.isSuccessful) resp.body?.string() else null
+                      }
+                  } catch (_: Exception) { null }
               }
 
               private fun containsConsultantProfile(text: String): Boolean {
                   val n = filter.normalize(text)
                   return n.contains("پروفایل مشاور") ||
                       n.contains("مشاور املاک") ||
+                      n.contains("مشاور شما") ||
+                      n.contains("راهنمای شما") ||
+                      n.contains("راهنما شما") ||
+                      n.contains("کارشناس شما") ||
                       n.contains("همه آگهی های املاک") ||
                       n.contains("همه آگهی‌های املاک") ||
                       (n.contains("فعالیت از") && (n.contains("مشاور") || n.contains("املاک")))
@@ -987,7 +1229,7 @@ jobs:
               private suspend fun fetchSingleWithRetry(
                   call: suspend () -> Response<JsonObject>
               ): JsonObject? {
-                  val delays = listOf(1000L, 2000L, 3500L)
+                  val delays = listOf(1200L, 2500L, 4500L)
                   for (attempt in 0..2) {
                       try {
                           val r = call()
@@ -1166,7 +1408,8 @@ jobs:
                       "agency", "broker", "consultant", "real_estate", "realestate",
                       "emlak", "realtor", "dealer", "official_store", "business",
                       "املاک", "مشاور", "واسطه", "دلال", "آژانس", "بنگاه",
-                      "هلدینگ", "پروفایل مشاور", "کد ملک", "کد فایل", "فایلینگ"
+                      "هلدینگ", "پروفایل مشاور", "کد ملک", "کد فایل", "فایلینگ",
+                      "مشاور شما", "راهنمای شما", "راهنما شما"
                   )
 
                   fun walk(e: JsonElement) {
@@ -1226,7 +1469,10 @@ jobs:
                                       if (sv.contains("مشاور املاک") ||
                                           sv.contains("پروفایل مشاور") ||
                                           sv.contains("real_estate_consultant") ||
-                                          sv.contains("official_store")
+                                          sv.contains("official_store") ||
+                                          sv.contains("مشاور شما") ||
+                                          sv.contains("راهنمای شما") ||
+                                          sv.contains("راهنما شما")
                                       ) {
                                           found = true
                                       }
@@ -1330,7 +1576,9 @@ jobs:
                                       it.isNotBlank() && PriceParser.looksLikePrice(it)
                                   } ?: "قیمت نامشخص"
                                   val fullText = listOf(title, subtitle, extra).joinToString(" ")
-                                  val timeHint = listOf(redText, subtitle).filter { it.isNotBlank() }.joinToString(" ")
+                                  val timeHint = listOf(redText, bottomText, subtitle)
+                                      .filter { it.isNotBlank() }
+                                      .joinToString(" ")
 
                                   result.add(
                                       RawPost(
@@ -1378,7 +1626,9 @@ jobs:
                                       it.isNotBlank() && PriceParser.looksLikePrice(it)
                                   } ?: "قیمت نامشخص"
                                   val fullText = listOf(title, subtitle, extra).joinToString(" ")
-                                  val timeHint = listOf(redText, subtitle).filter { it.isNotBlank() }.joinToString(" ")
+                                  val timeHint = listOf(redText, bottomText, subtitle)
+                                      .filter { it.isNotBlank() }
+                                      .joinToString(" ")
 
                                   result.add(
                                       RawPost(
@@ -1403,7 +1653,7 @@ jobs:
 
           sealed class UiState {
               object Loading : UiState()
-              data class Success(val ads: List<AdItem>) : UiState()
+              data class Success(val ads: List<AdItem>, val isRefreshing: Boolean) : UiState()
               data class Error(val message: String) : UiState()
           }
 
@@ -1415,25 +1665,51 @@ jobs:
               private val _progress = MutableStateFlow("در حال آماده‌سازی...")
               val progress: StateFlow<String> = _progress.asStateFlow()
 
+              private val _newCount = MutableStateFlow(0)
+              val newCount: StateFlow<Int> = _newCount.asStateFlow()
+
+              private val _selectedDealType = MutableStateFlow(DealType.SALE)
+              val selectedDealType: StateFlow<DealType> = _selectedDealType.asStateFlow()
+
               private val SHIRAZ_CITY_ID = "6"
-              private var prefs: SharedPreferences? = null
               private var initialized = false
               private var pollingJob: Job? = null
               private var isBusy = false
 
-              private val verifiedCache = LinkedHashMap<String, AdItem>()
-              private val rejectedTokens = mutableSetOf<String>()
-              private val knownTokens = mutableSetOf<String>()
-
               fun init(context: Context) {
-                  if (prefs == null) {
-                      prefs = context.getSharedPreferences("divar_prefs", Context.MODE_PRIVATE)
-                  }
+                  AdCacheManager.init(context)
                   if (!initialized) {
                       initialized = true
+                      // Observe cache changes
+                      viewModelScope.launch {
+                          AdCacheManager.adsFlow.collect { list ->
+                              val now = System.currentTimeMillis()
+                              val valid = list.filter { now - it.createdAtMs <= TimeFilter.DAY_MS }
+                              val currentState = _state.value
+                              if (currentState is UiState.Success) {
+                                  _state.value = UiState.Success(valid, currentState.isRefreshing)
+                              } else if (valid.isNotEmpty()) {
+                                  _state.value = UiState.Success(valid, false)
+                              }
+                          }
+                      }
+                      viewModelScope.launch {
+                          AdCacheManager.newAdsCountFlow.collect { _newCount.value = it }
+                      }
+                      if (AdCacheManager.adsFlow.value.isNotEmpty()) {
+                          _state.value = UiState.Success(AdCacheManager.adsFlow.value, false)
+                      }
                       fullRefresh(silent = false)
                       startPolling()
                   }
+              }
+
+              fun selectDealType(type: DealType) {
+                  _selectedDealType.value = type
+              }
+
+              fun clearNewBadges() {
+                  AdCacheManager.clearNewBadges()
               }
 
               private fun startPolling() {
@@ -1441,7 +1717,7 @@ jobs:
                   pollingJob = viewModelScope.launch {
                       var lastFullRefresh = System.currentTimeMillis()
                       while (isActive) {
-                          delay(60_000L)
+                          delay(45_000L)
                           val now = System.currentTimeMillis()
                           if (now - lastFullRefresh >= 3_600_000L) {
                               fullRefresh(silent = true)
@@ -1454,6 +1730,7 @@ jobs:
               }
 
               fun refresh() {
+                  clearNewBadges()
                   fullRefresh(silent = false)
               }
 
@@ -1461,66 +1738,74 @@ jobs:
                   if (isBusy) return
                   isBusy = true
                   viewModelScope.launch {
-                      if (!silent) {
+                      val existingAds = AdCacheManager.adsFlow.value
+                      if (!silent && existingAds.isEmpty()) {
                           _state.value = UiState.Loading
-                          _progress.value = "در حال دریافت آگهی‌های شیراز..."
+                      } else {
+                          _state.value = UiState.Success(existingAds, true)
                       }
+                      _progress.value = "در حال دریافت آگهی‌های شیراز..."
                       try {
                           val nowMs = System.currentTimeMillis()
                           val rawPosts = repository.fetchFullSearchRaw(SHIRAZ_CITY_ID) { msg ->
-                              if (!silent) _progress.value = msg
-                          }
-
-                          val iterator = verifiedCache.entries.iterator()
-                          while (iterator.hasNext()) {
-                              val e = iterator.next()
-                              if (nowMs - e.value.createdAtMs > TimeFilter.DAY_MS) {
-                                  iterator.remove()
-                              }
+                              _progress.value = msg
                           }
 
                           val toVerify = mutableListOf<DivarRepository.RawPost>()
                           for (raw in rawPosts) {
-                              knownTokens.add(raw.token)
-                              if (verifiedCache.containsKey(raw.token)) continue
-                              if (rejectedTokens.contains(raw.token)) continue
+                              if (AdCacheManager.knownTokens.contains(raw.token)) continue
+                              if (AdCacheManager.rejectedTokens.contains(raw.token)) continue
+                              if (TimeFilter.isDefinitelyOlderThan24h(raw.timeHintText)) continue
+                              if (!AdFilter().passes(raw.fullText)) continue
                               toVerify.add(raw)
                           }
 
                           var done = 0
                           val sem = Semaphore(3)
-                          val results = coroutineScope {
+                          val batchBuffer = mutableListOf<AdItem>()
+
+                          coroutineScope {
                               toVerify.map { raw ->
                                   async {
                                       sem.withPermit {
                                           delay(180)
                                           val r = repository.verifyCandidate(raw, nowMs)
                                           done++
-                                          if (!silent) {
-                                              _progress.value = "بررسی جزئیات $done از ${toVerify.size}..."
+                                          _progress.value = "بررسی جزئیات $done از ${toVerify.size}..."
+                                          when (r) {
+                                              is VerifyResult.Valid -> {
+                                                  synchronized(batchBuffer) {
+                                                      batchBuffer.add(r.ad)
+                                                      if (batchBuffer.size >= 3) {
+                                                          AdCacheManager.addValidAds(batchBuffer.toList(), fromBackground = silent)
+                                                          batchBuffer.clear()
+                                                      }
+                                                  }
+                                              }
+                                              is VerifyResult.Rejected -> AdCacheManager.markTokenRejected(raw.token)
+                                              is VerifyResult.Retry -> { /* در دور بعد */ }
                                           }
-                                          raw to r
                                       }
                                   }
                               }.awaitAll()
                           }
 
-                          for ((raw, r) in results) {
-                              when (r) {
-                                  is VerifyResult.Valid -> verifiedCache[raw.token] = r.ad
-                                  is VerifyResult.Rejected -> rejectedTokens.add(raw.token)
-                                  is VerifyResult.Retry -> { /* بعداً دوباره بررسی می‌شود */ }
-                              }
+                          if (batchBuffer.isNotEmpty()) {
+                              AdCacheManager.addValidAds(batchBuffer.toList(), fromBackground = silent)
+                              batchBuffer.clear()
                           }
 
-                          val merged = verifiedCache.values
-                              .filter { nowMs - it.createdAtMs <= TimeFilter.DAY_MS }
-                              .toList()
-
-                          publishAds(merged)
+                          val now2 = System.currentTimeMillis()
+                          val finalList = AdCacheManager.adsFlow.value
+                              .filter { now2 - it.createdAtMs <= TimeFilter.DAY_MS }
+                          AdCacheManager.saveCache(finalList)
+                          _state.value = UiState.Success(finalList, false)
                       } catch (e: Exception) {
-                          if (!silent || _state.value !is UiState.Success) {
+                          if (_state.value !is UiState.Success) {
                               _state.value = UiState.Error(e.message ?: "خطای نامشخص")
+                          } else {
+                              val cur = _state.value as UiState.Success
+                              _state.value = cur.copy(isRefreshing = false)
                           }
                       } finally {
                           isBusy = false
@@ -1530,7 +1815,6 @@ jobs:
 
               private fun pollNewAds() {
                   if (isBusy) return
-                  if (_state.value !is UiState.Success) return
                   isBusy = true
                   viewModelScope.launch {
                       try {
@@ -1539,78 +1823,168 @@ jobs:
                           val newCandidates = mutableListOf<DivarRepository.RawPost>()
 
                           for (raw in rawPosts) {
-                              if (!knownTokens.contains(raw.token)) {
-                                  knownTokens.add(raw.token)
-                                  if (!verifiedCache.containsKey(raw.token) &&
-                                      !rejectedTokens.contains(raw.token)
+                              if (!AdCacheManager.isKnownOrRejected(raw.token)) {
+                                  if (!TimeFilter.isDefinitelyOlderThan24h(raw.timeHintText) &&
+                                      AdFilter().passes(raw.fullText)
                                   ) {
                                       newCandidates.add(raw)
                                   }
                               }
                           }
 
-                          val sem = Semaphore(3)
-                          val results = coroutineScope {
+                          val sem = Semaphore(2)
+                          val validBuffer = mutableListOf<AdItem>()
+                          coroutineScope {
                               newCandidates.map { raw ->
                                   async {
                                       sem.withPermit {
-                                          delay(180)
+                                          delay(220)
                                           val r = repository.verifyCandidate(raw, nowMs)
-                                          raw to r
+                                          when (r) {
+                                              is VerifyResult.Valid -> {
+                                                  synchronized(validBuffer) { validBuffer.add(r.ad) }
+                                              }
+                                              is VerifyResult.Rejected -> AdCacheManager.markTokenRejected(raw.token)
+                                              is VerifyResult.Retry -> { }
+                                          }
                                       }
                                   }
                               }.awaitAll()
                           }
 
-                          for ((raw, r) in results) {
-                              when (r) {
-                                  is VerifyResult.Valid -> verifiedCache[raw.token] = r.ad
-                                  is VerifyResult.Rejected -> rejectedTokens.add(raw.token)
-                                  is VerifyResult.Retry -> { /* بعداً */ }
-                              }
+                          if (validBuffer.isNotEmpty()) {
+                              AdCacheManager.addValidAds(validBuffer, fromBackground = true)
+                              val latest = AdCacheManager.adsFlow.value
+                              _state.value = UiState.Success(latest, false)
                           }
-
-                          val current = verifiedCache.values
-                              .filter { nowMs - it.createdAtMs <= TimeFilter.DAY_MS }
-                              .toList()
-
-                          publishAds(current)
                       } catch (_: Exception) {
                       } finally {
-                          isBusy = false
+                      isBusy = false
                       }
                   }
               }
 
-              private fun publishAds(ads: List<AdItem>) {
-                  val reviewedSet = prefs?.getStringSet("reviewed", emptySet()) ?: emptySet()
-                  val withReviewed = ads.map {
-                      it.copy(isReviewed = reviewedSet.contains(it.token))
-                  }
-                  _state.value = UiState.Success(withReviewed)
-              }
-
               fun toggleReviewed(ad: AdItem) {
-                  val current = _state.value as? UiState.Success ?: return
-                  val reviewedSet = prefs?.getStringSet("reviewed", emptySet())?.toMutableSet()
-                      ?: mutableSetOf()
-                  val newStatus = !ad.isReviewed
-                  if (newStatus) reviewedSet.add(ad.token) else reviewedSet.remove(ad.token)
-                  prefs?.edit()?.putStringSet("reviewed", reviewedSet)?.apply()
-
-                  verifiedCache[ad.token]?.let { cached ->
-                      verifiedCache[ad.token] = cached.copy(isReviewed = newStatus)
-                  }
-
-                  val updated = current.ads.map {
-                      if (it.token == ad.token) it.copy(isReviewed = newStatus) else it
-                  }
-                  _state.value = UiState.Success(updated)
+                  AdCacheManager.toggleReviewed(ad.token)
               }
 
               override fun onCleared() {
                   pollingJob?.cancel()
                   super.onCleared()
+              }
+          }
+
+          class AdMonitorService : Service() {
+              private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+              private val repository = DivarRepository()
+              private val CHANNEL_ID = "asotureh_monitor_channel"
+              private val ALERT_CHANNEL_ID = "asotureh_new_ad_channel"
+              private val NOTIF_ID = 1001
+
+              override fun onCreate() {
+                  super.onCreate()
+                  AdCacheManager.init(applicationContext)
+                  createChannels()
+                  startForeground(NOTIF_ID, buildMonitorNotification())
+                  startPollingLoop()
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  return START_STICKY
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onDestroy() {
+                  serviceScope.cancel()
+                  super.onDestroy()
+              }
+
+              private fun createChannels() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                      val monChannel = NotificationChannel(
+                          CHANNEL_ID,
+                          "پایش پس‌زمینه اسطوره",
+                          NotificationManager.IMPORTANCE_LOW
+                      )
+                      nm.createNotificationChannel(monChannel)
+
+                      val alertChannel = NotificationChannel(
+                          ALERT_CHANNEL_ID,
+                          "آگهی‌های شخصی جدید",
+                          NotificationManager.IMPORTANCE_HIGH
+                      )
+                      alertChannel.enableVibration(true)
+                      nm.createNotificationChannel(alertChannel)
+                  }
+              }
+
+              private fun buildMonitorNotification(): Notification {
+                  val intent = Intent(this, MainActivity::class.java)
+                  val pi = PendingIntent.getActivity(
+                      this, 0, intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  return NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setContentTitle("اسطوره | فیلتر شیراز")
+                      .setContentText("در حال پایش آگهی‌های شخصی جدید در پس‌زمینه...")
+                      .setSmallIcon(android.R.drawable.ic_menu_search)
+                      .setContentIntent(pi)
+                      .setOngoing(true)
+                      .build()
+              }
+
+              private fun notifyNewAd(ad: AdItem) {
+                  val intent = Intent(this, MainActivity::class.java)
+                  val pi = PendingIntent.getActivity(
+                      this, 1, intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                      .setContentTitle("آگهی شخصی جدید در شیراز")
+                      .setContentText("${ad.title} • ${ad.price}")
+                      .setSmallIcon(android.R.drawable.ic_dialog_info)
+                      .setAutoCancel(true)
+                      .setContentIntent(pi)
+                      .build()
+                  try {
+                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                      nm.notify(Random.nextInt(2000, 9999), notif)
+                  } catch (_: Exception) { }
+              }
+
+              private fun startPollingLoop() {
+                  serviceScope.launch {
+                      while (isActive) {
+                          delay(75_000L)
+                          try {
+                              val nowMs = System.currentTimeMillis()
+                              val rawPosts = repository.fetchQuickNewCandidates("6")
+                              val candidates = rawPosts.filter {
+                                  !AdCacheManager.isKnownOrRejected(it.token) &&
+                                      !TimeFilter.isDefinitelyOlderThan24h(it.timeHintText) &&
+                                      AdFilter().passes(it.fullText)
+                              }
+                              val validBuffer = mutableListOf<AdItem>()
+                              for (raw in candidates) {
+                                  delay(300)
+                                  val r = repository.verifyCandidate(raw, nowMs)
+                                  when (r) {
+                                      is VerifyResult.Valid -> validBuffer.add(r.ad)
+                                      is VerifyResult.Rejected -> AdCacheManager.markTokenRejected(raw.token)
+                                      is VerifyResult.Retry -> { }
+                                  }
+                              }
+                              if (validBuffer.isNotEmpty()) {
+                                  val added = AdCacheManager.addValidAds(validBuffer, fromBackground = true)
+                                  if (added) {
+                                      notifyNewAd(validBuffer.first())
+                                  }
+                              }
+                          } catch (_: Exception) { }
+                      }
+                  }
               }
           }
 
@@ -1648,7 +2022,7 @@ jobs:
                           Image(
                               painter = painterResource(id = R.drawable.ic_asotureh_logo),
                               contentDescription = "لوگوی اسطوره",
-                              modifier = Modifier.size(42.dp)
+                              modifier = Modifier.size(44.dp)
                           )
                           Spacer(Modifier.width(10.dp))
                           Column(Modifier.weight(1f)) {
@@ -1659,9 +2033,9 @@ jobs:
                                   fontSize = 15.sp
                               )
                               Text(
-                                  text = "آگهی‌های شخصی شیراز",
+                                  text = "آگهی‌های شخصی شیراز | پایش خودکار",
                                   color = Color.White,
-                                  fontSize = 12.sp
+                                  fontSize = 11.sp
                               )
                           }
                       }
@@ -1677,9 +2051,7 @@ jobs:
                                   .clip(RoundedCornerShape(8.dp))
                                   .background(Color(0x33FFFFFF))
                                   .clickable {
-                                      ctx.startActivity(
-                                          Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171163827"))
-                                      )
+                                      ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171163827")))
                                   }
                                   .padding(horizontal = 8.dp, vertical = 5.dp)
                           ) {
@@ -1704,9 +2076,7 @@ jobs:
                                   .clip(RoundedCornerShape(8.dp))
                                   .background(Color(0x33FFFFFF))
                                   .clickable {
-                                      ctx.startActivity(
-                                          Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171047811"))
-                                      )
+                                      ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171047811")))
                                   }
                                   .padding(horizontal = 8.dp, vertical = 5.dp)
                           ) {
@@ -1739,6 +2109,8 @@ jobs:
 
               val state by viewModel.state.collectAsState()
               val progress by viewModel.progress.collectAsState()
+              val newCount by viewModel.newCount.collectAsState()
+              val selectedDeal by viewModel.selectedDealType.collectAsState()
               val listState = rememberLazyListState()
 
               Column(Modifier.fillMaxSize()) {
@@ -1746,17 +2118,34 @@ jobs:
 
                   TopAppBar(
                       title = {
-                          val titleText = when (val s = state) {
-                              is UiState.Success -> "آگهی‌های شخصی (${s.ads.size})"
-                              else -> "آگهی‌های شخصی شیراز"
-                          }
+                          val total = (state as? UiState.Success)?.ads?.size ?: 0
                           Text(
-                              text = titleText,
+                              text = "آگهی‌های شخصی ($total)",
                               fontSize = 15.sp,
                               fontWeight = FontWeight.Bold
                           )
                       },
                       actions = {
+                          if (newCount > 0) {
+                              Surface(
+                                  color = Color(0xFFD32F2F),
+                                  shape = RoundedCornerShape(12.dp),
+                                  modifier = Modifier
+                                      .padding(end = 6.dp)
+                                      .clickable {
+                                          viewModel.clearNewBadges()
+                                          viewModel.refresh()
+                                      }
+                              ) {
+                                  Text(
+                                      text = "$newCount جدید",
+                                      color = Color.White,
+                                      fontSize = 11.sp,
+                                      fontWeight = FontWeight.Bold,
+                                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                  )
+                              }
+                          }
                           IconButton(onClick = { viewModel.refresh() }) {
                               Icon(Icons.Default.Refresh, contentDescription = "بروزرسانی")
                           }
@@ -1766,11 +2155,84 @@ jobs:
                       )
                   )
 
+                  // Deal type tabs
+                  DealTypeTabs(
+                      state = state,
+                      selected = selectedDeal,
+                      onSelect = viewModel::selectDealType
+                  )
+
+                  // Progress banner if refreshing
+                  val currentSuccess = state as? UiState.Success
+                  if (currentSuccess != null && currentSuccess.isRefreshing) {
+                      Surface(
+                          color = Color(0xFFFFF8E1),
+                          modifier = Modifier.fillMaxWidth()
+                      ) {
+                          Row(
+                              verticalAlignment = Alignment.CenterVertically,
+                              modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                          ) {
+                              CircularProgressIndicator(
+                                  modifier = Modifier.size(14.dp),
+                                  strokeWidth = 2.dp
+                              )
+                              Spacer(Modifier.width(8.dp))
+                              Text(
+                                  text = progress,
+                                  fontSize = 11.sp,
+                                  color = Color(0xFF5D4037)
+                              )
+                          }
+                      }
+                  }
+
                   Box(Modifier.weight(1f).fillMaxWidth()) {
                       when (val s = state) {
                           is UiState.Loading -> LoadingBox(progress)
                           is UiState.Error -> ErrorBox(s.message, viewModel::refresh)
-                          is UiState.Success -> AdList(s.ads, listState, viewModel::toggleReviewed)
+                          is UiState.Success -> {
+                              val filtered = s.ads.filter { it.dealType == selectedDeal }
+                              AdList(filtered, listState, viewModel::toggleReviewed)
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun DealTypeTabs(
+              state: UiState,
+              selected: DealType,
+              onSelect: (DealType) -> Unit
+          ) {
+              val ads = (state as? UiState.Success)?.ads ?: emptyList()
+              Row(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 8.dp, vertical = 4.dp),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                  DealType.values().forEach { type ->
+                      val count = ads.count { it.dealType == type }
+                      val isSel = type == selected
+                      val bg = if (isSel) MaterialTheme.colorScheme.primary else Color(0xFFEEEEEE)
+                      val fg = if (isSel) Color.White else Color(0xFF424242)
+                      Surface(
+                          color = bg,
+                          shape = RoundedCornerShape(10.dp),
+                          modifier = Modifier
+                              .weight(1f)
+                              .clickable { onSelect(type) }
+                      ) {
+                          Text(
+                              text = "${type.title} ($count)",
+                              color = fg,
+                              fontSize = 12.sp,
+                              fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                              modifier = Modifier.padding(vertical = 7.dp),
+                              textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                          )
                       }
                   }
               }
@@ -1809,13 +2271,14 @@ jobs:
               val sorted = remember(ads) {
                   ads.sortedWith(
                       compareBy<AdItem> { it.isReviewed }
+                          .thenByDescending { it.isNew }
                           .thenByDescending { it.createdAtMs }
                           .thenByDescending { it.token }
                   )
               }
               if (sorted.isEmpty()) {
                   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                      Text("آگهی شخصی ۲۴ ساعت اخیر یافت نشد", color = Color.Gray, fontSize = 13.sp)
+                      Text("آگهی شخصی در این دسته یافت نشد", color = Color.Gray, fontSize = 13.sp)
                   }
               } else {
                   LazyColumn(
@@ -1833,7 +2296,11 @@ jobs:
           @Composable
           private fun AdCard(ad: AdItem, onToggleReviewed: (AdItem) -> Unit) {
               val ctx = LocalContext.current
-              val cardColor = if (ad.isReviewed) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surface
+              val cardColor = when {
+                  ad.isReviewed -> Color(0xFFE8F5E9)
+                  ad.isNew -> Color(0xFFFFF3E0)
+                  else -> MaterialTheme.colorScheme.surface
+              }
               Card(
                   modifier = Modifier
                       .fillMaxWidth()
@@ -1854,7 +2321,7 @@ jobs:
                               contentDescription = null,
                               contentScale = ContentScale.Crop,
                               modifier = Modifier
-                                  .size(78.dp)
+                                  .size(74.dp)
                                   .clip(RoundedCornerShape(7.dp))
                                   .background(Color(0xFFEEEEEE))
                           )
@@ -1871,10 +2338,24 @@ jobs:
                                   )
                                   Spacer(Modifier.width(3.dp))
                               }
+                              if (ad.isNew && !ad.isReviewed) {
+                                  Surface(
+                                      color = Color(0xFFD32F2F),
+                                      shape = RoundedCornerShape(4.dp),
+                                      modifier = Modifier.padding(end = 4.dp)
+                                  ) {
+                                      Text(
+                                          "جدید",
+                                          color = Color.White,
+                                          fontSize = 9.sp,
+                                          modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                      )
+                                  }
+                              }
                               Text(
                                   ad.title,
                                   fontWeight = FontWeight.Bold,
-                                  fontSize = 13.sp,
+                                  fontSize = 12.5.sp,
                                   maxLines = 2,
                                   overflow = TextOverflow.Ellipsis,
                                   modifier = Modifier.weight(1f)
@@ -1884,7 +2365,7 @@ jobs:
                               Spacer(Modifier.height(2.dp))
                               Text(
                                   ad.subtitle,
-                                  fontSize = 11.sp,
+                                  fontSize = 10.5.sp,
                                   color = Color.DarkGray,
                                   maxLines = 1,
                                   overflow = TextOverflow.Ellipsis
@@ -1899,7 +2380,7 @@ jobs:
                                   ad.price,
                                   color = MaterialTheme.colorScheme.primary,
                                   fontWeight = FontWeight.SemiBold,
-                                  fontSize = 12.sp,
+                                  fontSize = 11.5.sp,
                                   modifier = Modifier.weight(1f),
                                   maxLines = 1,
                                   overflow = TextOverflow.Ellipsis
@@ -1923,6 +2404,21 @@ jobs:
           class MainActivity : ComponentActivity() {
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED
+                      ) {
+                          try {
+                              requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
+                          } catch (_: Exception) { }
+                      }
+                  }
+
+                  try {
+                      ContextCompat.startForegroundService(this, Intent(this, AdMonitorService::class.java))
+                  } catch (_: Exception) { }
+
                   setContent {
                       DivarFilterTheme {
                           val vm: MainViewModel = viewModel()
