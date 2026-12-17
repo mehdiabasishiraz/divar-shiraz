@@ -84,8 +84,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 5
-                  versionName = "5.0"
+                  versionCode = 6
+                  versionName = "6.0"
               }
 
               buildTypes {
@@ -248,7 +248,6 @@ jobs:
                       .replace("\u200c", " ")
                       .replace("\u200f", "")
                       .replace("\u200e", "")
-                  // حذف شماره‌های تماس
                   s = Regex("(?:09\\d{9}|0\\d{9,10})").replace(s, " ")
                   return s
               }
@@ -256,7 +255,6 @@ jobs:
               fun parsePriceString(raw: String): Double? {
                   if (raw.isBlank()) return null
                   var s = clean(raw)
-                  // پشتیبانی از اعشار با اسلش مثل ۵/۲ میلیارد
                   s = Regex("(\\d)/(\\d)").replace(s, "$1.$2")
                   val regex = Regex("(\\d+(?:\\.\\d+)?)\\s*(میلیارد|همت|میلیون|هزار)?")
                   val matches = regex.findAll(s).toList()
@@ -325,10 +323,18 @@ jobs:
 
           class AdFilter {
               private val brokerKeywords = listOf(
-                  "املاک", "املاکی", "واسطه", "دلال", "بدون واسطه", "بی واسطه", "عدم همکاری",
-                  "آژانس", "بنگاه", "مشاور", "دفتر املاک", "همکاری با املاک",
-                  "کد ملک", "کد فایل", "فایلینگ", "کارشناس", "تیم فروش",
-                  "مجتمع املاک", "هلدینگ", "پروفایل مشاور", "بنگاه املاک"
+                  "املاک", "املاکی", "واسطه", "دلال", "بدون واسطه", "بی واسطه",
+                  "عدم همکاری", "آژانس", "بنگاه", "مشاور", "دفتر املاک",
+                  "همکاری با املاک", "کد ملک", "کد فایل", "فایلینگ",
+                  "کارشناس", "تیم فروش", "مجتمع املاک", "هلدینگ",
+                  "پروفایل مشاور", "بنگاه املاک", "مسکن"
+              )
+
+              private val englishBrokerKeywords = listOf(
+                  "agency", "broker", "consultant", "real_estate", "realestate",
+                  "emlak", "realtor", "dealer", "official_store", "business_data",
+                  "is_business", "is_agency", "is_consultant", "has_business",
+                  "seller_type", "business_badge", "consultant_info"
               )
 
               private val excludedAreas = listOf(
@@ -337,7 +343,8 @@ jobs:
                   "مدرس", "نواب صفوی", "نوابصفوی", "اکبر آباد", "اکبرآباد",
                   "کرونی", "محمود آباد", "محمودآباد", "سامان", "ترکان", "شرغان",
                   "ماه فیروزان", "ماهفیروزان", "کیان آباد", "کیانآباد",
-                  "شریف آباد", "شریفآباد", "ده پیاله", "دهپیاله", "دست خضر", "دستخضر"
+                  "شریف آباد", "شریفآباد", "ده پیاله", "دهپیاله",
+                  "دست خضر", "دستخضر"
               )
 
               private val excludedTypes = listOf(
@@ -367,6 +374,7 @@ jobs:
               fun passes(text: String): Boolean {
                   val n = normalize(text)
                   if (containsAny(n, brokerKeywords)) return false
+                  if (containsAny(n, englishBrokerKeywords)) return false
                   if (containsAny(n, excludedAreas)) return false
                   if (containsAny(n, excludedTypes)) return false
                   return true
@@ -469,31 +477,59 @@ jobs:
 
                   val verifiedAds = mutableListOf<AdItem>()
 
-                  // بررسی یکی‌یکی برای جلوگیری از مسدودسازی توسط دیوار
                   for ((idx, ad) in preFiltered.withIndex()) {
                       onProgress("بررسی جزئیات آگهی ${idx + 1} از ${preFiltered.size}...")
-                      delay(450)
+                      delay(500)
 
-                      val detail = fetchDetailWithRetry(ad.token)
-                      if (detail == null) {
-                          // اگر نتوانستیم جزئیات را بررسی کنیم، برای اطمینان از نبود مشاور املاک، نمایش نمی‌دهیم
-                          continue
+                      val detailList = mutableListOf<JsonObject>()
+                      val d1 = fetchSingleWithRetry { api.getPostDetailsV2(ad.token) }
+                      if (d1 != null) detailList.add(d1)
+
+                      val needsSecond = d1 == null || !hasSellerSection(d1)
+                      if (needsSecond) {
+                          delay(300)
+                          val d2 = fetchSingleWithRetry { api.getPostDetails(ad.token) }
+                          if (d2 != null) detailList.add(d2)
                       }
 
-                      val info = parseDetail(detail)
+                      if (detailList.isEmpty()) continue
 
-                      if (info.isBusiness) continue
+                      var isBusiness = false
+                      val descAll = mutableListOf<String>()
+                      val sellerAll = mutableListOf<String>()
+                      val attrAll = mutableListOf<String>()
+                      var detailPrice: String? = null
+
+                      for (d in detailList) {
+                          if (isBusinessOrConsultant(d)) {
+                              isBusiness = true
+                              break
+                          }
+                          val info = parseDetail(d)
+                          if (info.isBusiness) {
+                              isBusiness = true
+                              break
+                          }
+                          descAll.add(info.description)
+                          sellerAll.add(info.seller)
+                          attrAll.add(info.attributes)
+                          if (detailPrice.isNullOrBlank() && !info.priceDisplay.isNullOrBlank()) {
+                              detailPrice = info.priceDisplay
+                          }
+                      }
+
+                      if (isBusiness) continue
 
                       val combined = listOf(
                           ad.fullText,
-                          info.description,
-                          info.seller,
-                          info.attributes
+                          descAll.joinToString(" "),
+                          sellerAll.joinToString(" "),
+                          attrAll.joinToString(" ")
                       ).joinToString(" ").trim()
 
                       if (!filter.passes(combined)) continue
+                      if (containsConsultantProfile(combined)) continue
 
-                      val detailPrice = info.priceDisplay
                       if (!ad.isRent) {
                           val candidates = mutableListOf<String>()
                           if (ad.price != "قیمت نامشخص" && ad.price.isNotBlank()) candidates.add(ad.price)
@@ -507,31 +543,35 @@ jobs:
                           else -> "قیمت نامشخص"
                       }
 
-                      verifiedAds.add(
-                          ad.copy(
-                              price = finalPrice,
-                              fullText = combined
-                          )
-                      )
+                      verifiedAds.add(ad.copy(price = finalPrice, fullText = combined))
                   }
 
                   onProgress("انجام شد (${verifiedAds.size} آگهی شخصی)")
                   verifiedAds.distinctBy { it.token }
               }
 
-              private suspend fun fetchDetailWithRetry(token: String): JsonObject? {
-                  val delays = listOf(1000L, 2000L, 3000L)
+              private fun containsConsultantProfile(text: String): Boolean {
+                  val n = filter.normalize(text)
+                  return n.contains("پروفایل مشاور") ||
+                      n.contains("مشاور املاک") ||
+                      n.contains("همه آگهی های املاک") ||
+                      n.contains("همه آگهی‌های املاک") ||
+                      n.contains("فعالیت از") && (n.contains("مشاور") || n.contains("املاک"))
+              }
+
+              private suspend fun fetchSingleWithRetry(
+                  call: suspend () -> Response<JsonObject>
+              ): JsonObject? {
+                  val delays = listOf(1200L, 2500L, 4000L)
                   for (attempt in 0..2) {
                       try {
-                          val r = api.getPostDetailsV2(token)
+                          val r = call()
                           if (r.isSuccessful) {
                               r.body()?.let { return it }
                           } else if (r.code() == 429 || r.code() in 500..599) {
                               delay(delays[attempt])
                               continue
                           } else {
-                              val r2 = api.getPostDetails(token)
-                              if (r2.isSuccessful) r2.body()?.let { return it }
                               return null
                           }
                       } catch (_: Exception) {
@@ -539,6 +579,31 @@ jobs:
                       }
                   }
                   return null
+              }
+
+              private fun hasSellerSection(root: JsonObject): Boolean {
+                  var found = false
+                  fun scan(el: JsonElement) {
+                      if (found) return
+                      when {
+                          el.isJsonObject -> el.asJsonObject.entrySet().forEach { (k, v) ->
+                              val lk = k.lowercase()
+                              if (lk.contains("seller") || lk.contains("user") ||
+                                  lk.contains("contact") || lk.contains("profile") ||
+                                  lk.contains("business") || lk.contains("agency") ||
+                                  lk.contains("badge")
+                              ) {
+                                  found = true
+                              }
+                              scan(v)
+                          }
+                          el.isJsonArray -> el.asJsonArray.forEach { scan(it) }
+                      }
+                  }
+                  root.arr("sections")?.forEach { scan(it) }
+                  root.arr("widget_list")?.forEach { scan(it) }
+                  scan(root)
+                  return found
               }
 
               private fun isSkippedSection(name: String): Boolean {
@@ -569,7 +634,7 @@ jobs:
                           val lk = k.lowercase()
                           if (lk.contains("similar") || lk.contains("suggested") ||
                               lk.contains("related") || lk.contains("seo") ||
-                              lk.contains("breadcrumb")
+                              lk.contains("breadcrumb") || lk.contains("footer")
                           ) return@forEach
                           collectStringsInto(v, target)
                       }
@@ -612,60 +677,103 @@ jobs:
                       seller = seller.joinToString(" "),
                       attributes = attrs.joinToString(" "),
                       priceDisplay = extractPriceDisplay(detail),
-                      isBusiness = checkBusinessFlags(detail)
+                      isBusiness = isBusinessOrConsultant(detail)
                   )
               }
 
-              private fun checkBusinessFlags(el: JsonElement): Boolean {
+              private fun isBusinessOrConsultant(root: JsonElement): Boolean {
                   var found = false
-                  val sellerKeys = setOf(
+                  val personalWhitelist = setOf(
+                      "personal", "user", "private", "individual",
+                      "normal", "false", "0", "none", "null", ""
+                  )
+                  val roleKeyTokens = listOf(
                       "seller_type", "user_type", "account_type",
-                      "seller_account_type", "business_type", "advertiser_type"
+                      "seller_account_type", "business_type", "advertiser_type",
+                      "profile_type", "user_role", "account_kind", "seller_kind",
+                      "badge", "badge_type", "user_badge", "seller_badge",
+                      "is_agency", "is_business", "is_consultant", "is_broker",
+                      "agency", "broker", "consultant", "business_data",
+                      "business_badge", "has_business_badge", "official_store",
+                      "brand", "emlak", "realtor", "dealer"
                   )
-                  val businessKeys = setOf(
-                      "business_data", "business_badge", "has_business_badge",
-                      "is_business", "official_store", "agency", "brand", "store"
+                  val valueBadWords = listOf(
+                      "agency", "broker", "consultant", "real_estate", "realestate",
+                      "emlak", "realtor", "dealer", "official_store", "business",
+                      "املاک", "مشاور", "واسطه", "دلال", "آژانس", "بنگاه",
+                      "هلدینگ", "پروفایل مشاور", "کد ملک", "کد فایل", "فایلینگ"
                   )
+
                   fun walk(e: JsonElement) {
                       if (found) return
                       when {
                           e.isJsonObject -> {
                               val o = e.asJsonObject
-                              val sec = (o.str("section_name") ?: o.str("widget_type") ?: o.str("type") ?: "").uppercase()
-                              if (sec.contains("SIMILAR") || sec.contains("SUGGESTED") || sec.contains("RELATED")) return
+                              val sec = (o.str("section_name") ?: o.str("widget_type")
+                                  ?: o.str("type") ?: "").uppercase()
+                              if (sec.contains("SIMILAR") || sec.contains("SUGGESTED") ||
+                                  sec.contains("RELATED") || sec.contains("SEO") ||
+                                  sec.contains("BREADCRUMB")
+                              ) return
+
                               o.entrySet().forEach { (k, v) ->
                                   val lk = k.lowercase()
-                                  if (lk in sellerKeys && v.isJsonPrimitive) {
-                                      val s = v.asString.lowercase()
-                                      if (s.contains("agency") || s.contains("business") ||
-                                          s.contains("broker") || s.contains("real_estate") ||
-                                          s.contains("official") || s.contains("store") ||
-                                          s.contains("consultant") || s.contains("emlak")
+                                  if (lk.contains("similar") || lk.contains("suggested") ||
+                                      lk.contains("related") || lk.contains("seo") ||
+                                      lk.contains("breadcrumb") || lk.contains("footer")
+                                  ) return@forEach
+
+                                  val isRoleKey = roleKeyTokens.any { lk.contains(it) }
+                                  if (isRoleKey && !v.isJsonNull) {
+                                      when {
+                                          v.isJsonPrimitive -> {
+                                              val p = v.asJsonPrimitive
+                                              if (p.isBoolean) {
+                                                  if (p.asBoolean) found = true
+                                              } else if (p.isNumber) {
+                                                  if (p.asNumber.toInt() != 0) found = true
+                                              } else if (p.isString) {
+                                                  val sv = p.asString.lowercase().trim()
+                                                  if (sv.isNotEmpty() && sv !in personalWhitelist) {
+                                                      if (valueBadWords.any { sv.contains(it) } ||
+                                                          lk.contains("type") || lk.contains("role") ||
+                                                          lk.contains("kind") || lk.contains("badge") ||
+                                                          lk.contains("agency") || lk.contains("broker") ||
+                                                          lk.contains("consultant") || lk.contains("business") ||
+                                                          lk.contains("official")
+                                                      ) {
+                                                          found = true
+                                                      }
+                                                  }
+                                              }
+                                          }
+                                          v.isJsonObject -> {
+                                              if (v.asJsonObject.size() > 0) found = true
+                                          }
+                                          v.isJsonArray -> {
+                                              if (v.asJsonArray.size() > 0) found = true
+                                          }
+                                      }
+                                  }
+
+                                  if (v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                                      val sv = filter.normalize(v.asJsonPrimitive.asString)
+                                      if (sv.contains("مشاور املاک") ||
+                                          sv.contains("پروفایل مشاور") ||
+                                          sv.contains("real_estate_consultant") ||
+                                          sv.contains("official_store")
                                       ) {
                                           found = true
                                       }
                                   }
-                                  if (lk in businessKeys && !v.isJsonNull) {
-                                      if (v.isJsonPrimitive) {
-                                          val p = v.asJsonPrimitive
-                                          if ((p.isBoolean && p.asBoolean) ||
-                                              (p.isString && p.asString.isNotBlank() && !p.asString.equals("false", true))
-                                          ) {
-                                              found = true
-                                          }
-                                      } else if (v.isJsonObject && v.asJsonObject.size() > 0) {
-                                          found = true
-                                      } else if (v.isJsonArray && v.asJsonArray.size() > 0) {
-                                          found = true
-                                      }
-                                  }
+
                                   walk(v)
                               }
                           }
                           e.isJsonArray -> e.asJsonArray.forEach { walk(it) }
                       }
                   }
-                  walk(el)
+                  walk(root)
                   return found
               }
 
