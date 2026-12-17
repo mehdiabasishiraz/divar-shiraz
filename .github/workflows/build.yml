@@ -2,7 +2,6 @@ name: Build Divar Shiraz APK
 
 on:
   push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -16,26 +15,26 @@ jobs:
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
+          distribution: temurin
           java-version: '17'
-          distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK components
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Prepare Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
+          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.5
 
-      - name: Generate Project Files
+      - name: Create Project Files
         run: |
-          mkdir -p app/src/main/java/com/example/divarfilter/data
-          mkdir -p app/src/main/java/com/example/divarfilter/filter
-          mkdir -p app/src/main/java/com/example/divarfilter/ui
-          mkdir -p app/src/main/java/com/example/divarfilter/theme
+          mkdir -p app/src/main/java/com/example/divarfilter
           mkdir -p app/src/main/res/values
 
           cat << 'EOF' > settings.gradle.kts
@@ -153,8 +152,73 @@ jobs:
           </resources>
           EOF
 
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/data/Models.kt
-          package com.example.divarfilter.data
+          cat << 'EOF' > app/src/main/java/com/example/divarfilter/MainActivity.kt
+          package com.example.divarfilter
+
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.isSystemInDarkTheme
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.LocationOn
+          import androidx.compose.material.icons.filled.Refresh
+          import androidx.compose.material3.*
+          import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.layout.ContentScale
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.viewModelScope
+          import androidx.lifecycle.viewmodel.compose.viewModel
+          import coil.compose.AsyncImage
+          import com.google.gson.JsonArray
+          import com.google.gson.JsonObject
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+          import okhttp3.OkHttpClient
+          import okhttp3.logging.HttpLoggingInterceptor
+          import retrofit2.Response
+          import retrofit2.Retrofit
+          import retrofit2.converter.gson.GsonConverterFactory
+          import retrofit2.http.Body
+          import retrofit2.http.POST
+          import java.util.concurrent.TimeUnit
+
+          fun JsonObject.str(key: String): String? {
+              val el = get(key) ?: return null
+              if (el.isJsonNull) return null
+              return try { el.asString } catch (e: Exception) { null }
+          }
+
+          fun JsonObject.obj(key: String): JsonObject? {
+              val el = get(key) ?: return null
+              return if (el.isJsonObject) el.asJsonObject else null
+          }
+
+          fun JsonObject.arr(key: String): JsonArray? {
+              val el = get(key) ?: return null
+              return if (el.isJsonArray) el.asJsonArray else null
+          }
 
           sealed class AdClassification {
               object Personal : AdClassification()
@@ -178,29 +242,13 @@ jobs:
               val personal: List<AdItem>,
               val suspicious: List<AdItem>
           )
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/data/DivarApi.kt
-          package com.example.divarfilter.data
-
-          import com.google.gson.JsonObject
-          import retrofit2.Response
-          import retrofit2.http.Body
-          import retrofit2.http.POST
 
           interface DivarApi {
               @POST("v8/postlist/w/search")
               suspend fun searchAds(@Body body: Map<String, Any>): Response<JsonObject>
           }
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/filter/AdFilter.kt
-          package com.example.divarfilter.filter
-
-          import com.example.divarfilter.data.AdClassification
 
           class AdFilter {
-
               private val blacklist = listOf(
                   "املاک" to "ذکر املاک",
                   "واسطه" to "ذکر واسطه",
@@ -225,44 +273,18 @@ jobs:
                       .lowercase()
 
                   val reasons = mutableListOf<String>()
-
                   for ((keyword, label) in blacklist) {
-                      if (normalized.contains(keyword)) {
-                          reasons.add(label)
-                      }
+                      if (normalized.contains(keyword)) reasons.add(label)
                   }
+                  if (codePattern.containsMatchIn(normalized)) reasons.add("الگوی کد ملک")
+                  if (longNumberPattern.containsMatchIn(normalized)) reasons.add("شماره طولانی مشکوک")
 
-                  if (codePattern.containsMatchIn(normalized)) {
-                      reasons.add("الگوی کد ملک")
-                  }
-                  if (longNumberPattern.containsMatchIn(normalized)) {
-                      reasons.add("شماره طولانی مشکوک")
-                  }
-
-                  return if (reasons.isEmpty()) {
-                      AdClassification.Personal
-                  } else {
-                      AdClassification.Suspicious(reasons.distinct())
-                  }
+                  return if (reasons.isEmpty()) AdClassification.Personal
+                  else AdClassification.Suspicious(reasons.distinct())
               }
           }
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/data/DivarRepository.kt
-          package com.example.divarfilter.data
-
-          import com.example.divarfilter.filter.AdFilter
-          import com.google.gson.JsonObject
-          import kotlinx.coroutines.Dispatchers
-          import kotlinx.coroutines.withContext
-          import okhttp3.OkHttpClient
-          import okhttp3.logging.HttpLoggingInterceptor
-          import retrofit2.Retrofit
-          import retrofit2.converter.gson.GsonConverterFactory
-          import java.util.concurrent.TimeUnit
 
           class DivarRepository {
-
               private val okHttp: OkHttpClient = OkHttpClient.Builder()
                   .connectTimeout(20, TimeUnit.SECONDS)
                   .readTimeout(20, TimeUnit.SECONDS)
@@ -322,60 +344,68 @@ jobs:
               }
 
               private fun parseSearch(root: JsonObject, city: String): List<AdItem> {
-                  val posts = root.getAsJsonArray("posts_list") ?: return emptyList()
-                  return posts.mapNotNull { el ->
+                  val result = mutableListOf<AdItem>()
+
+                  root.arr("posts_list")?.forEach { el ->
                       try {
-                          val obj = el.asJsonObject
-                          val token = obj.get("token")?.asString ?: return@mapNotNull null
-                          val title = obj.get("title")?.asString ?: ""
-                          val subtitle = obj.get("subtitle")?.asString ?: ""
-                          val imageUrl = obj.get("image_url")?.asString
-
-                          val action = obj.getAsJsonObject("action")
-                          val payload = action?.getAsJsonObject("payload")
-                          val price = payload?.getAsJsonObject("price")?.get("value")?.asString
-                              ?: payload?.get("title")?.asString
-                              ?: action?.get("title")?.asString
-                              ?: "قیمت نامشخص"
-
-                          val data = obj.getAsJsonObject("data")
-                          val extraText = buildString {
-                              data?.get("red_text")?.asString?.let { append(" ").append(it) }
-                              data?.get("middle_text")?.asString?.let { append(" ").append(it) }
-                              data?.get("bottom_text")?.asString?.let { append(" ").append(it) }
+                          if (el.isJsonObject) {
+                              val obj = el.asJsonObject
+                              val action = obj.obj("action")
+                              val payload = action?.obj("payload")
+                              val token = obj.str("token") ?: payload?.str("token")
+                              if (token != null) {
+                                  val title = obj.str("title") ?: ""
+                                  val subtitle = obj.str("subtitle") ?: ""
+                                  val imageUrl = obj.str("image_url")
+                                  val price = payload?.obj("price")?.str("value")
+                                      ?: payload?.str("title")
+                                      ?: action?.str("title")
+                                      ?: "قیمت نامشخص"
+                                  val data = obj.obj("data")
+                                  val extra = buildString {
+                                      data?.str("red_text")?.let { append(" ").append(it) }
+                                      data?.str("middle_text")?.let { append(" ").append(it) }
+                                      data?.str("bottom_text")?.let { append(" ").append(it) }
+                                  }
+                                  val fullText = listOf(title, subtitle, extra, price).joinToString(" ")
+                                  result.add(AdItem(token, title, subtitle, price, imageUrl, city, fullText, AdClassification.Personal))
+                              }
                           }
+                      } catch (e: Exception) { }
+                  }
 
-                          val fullText = listOf(title, subtitle, extraText, price).joinToString(" ")
-
-                          AdItem(
-                              token = token,
-                              title = title,
-                              subtitle = subtitle,
-                              price = price,
-                              imageUrl = imageUrl,
-                              city = city,
-                              fullText = fullText,
-                              classification = AdClassification.Personal
-                          )
-                      } catch (e: Exception) {
-                          null
+                  if (result.isEmpty()) {
+                      root.arr("list_widgets")?.forEach { el ->
+                          try {
+                              if (el.isJsonObject) {
+                                  val w = el.asJsonObject
+                                  val data = w.obj("data") ?: return@forEach
+                                  val action = data.obj("action") ?: w.obj("action")
+                                  val payload = action?.obj("payload")
+                                  val token = data.str("token") ?: payload?.str("token") ?: return@forEach
+                                  val title = data.str("title") ?: w.str("title") ?: ""
+                                  val subtitle = data.str("subtitle") ?: ""
+                                  val imageUrl = data.str("image_url") ?: w.str("image_url")
+                                  val price = payload?.obj("price")?.str("value")
+                                      ?: payload?.str("title")
+                                      ?: action?.str("title")
+                                      ?: data.str("middle_text")
+                                      ?: "قیمت نامشخص"
+                                  val extra = buildString {
+                                      data.str("red_text")?.let { append(" ").append(it) }
+                                      data.str("middle_text")?.let { append(" ").append(it) }
+                                      data.str("bottom_text")?.let { append(" ").append(it) }
+                                  }
+                                  val fullText = listOf(title, subtitle, extra, price).joinToString(" ")
+                                  result.add(AdItem(token, title, subtitle, price, imageUrl, city, fullText, AdClassification.Personal))
+                              }
+                          } catch (e: Exception) { }
                       }
                   }
+
+                  return result
               }
           }
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/ui/MainViewModel.kt
-          package com.example.divarfilter.ui
-
-          import androidx.lifecycle.ViewModel
-          import androidx.lifecycle.viewModelScope
-          import com.example.divarfilter.data.DivarRepository
-          import com.example.divarfilter.data.FilterResult
-          import kotlinx.coroutines.flow.MutableStateFlow
-          import kotlinx.coroutines.flow.StateFlow
-          import kotlinx.coroutines.flow.asStateFlow
-          import kotlinx.coroutines.launch
 
           sealed class UiState {
               object Loading : UiState()
@@ -384,7 +414,6 @@ jobs:
           }
 
           class MainViewModel : ViewModel() {
-
               private val repository = DivarRepository()
               private val _state = MutableStateFlow<UiState>(UiState.Loading)
               val state: StateFlow<UiState> = _state.asStateFlow()
@@ -405,38 +434,23 @@ jobs:
                   }
               }
           }
-          EOF
 
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/ui/MainScreen.kt
-          package com.example.divarfilter.ui
+          private val LightColors = lightColorScheme(
+              primary = Color(0xFFD32F2F),
+              secondary = Color(0xFF616161)
+          )
+          private val DarkColors = darkColorScheme(
+              primary = Color(0xFFEF5350),
+              secondary = Color(0xFFBDBDBD)
+          )
 
-          import android.content.Intent
-          import android.net.Uri
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.clickable
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.lazy.LazyColumn
-          import androidx.compose.foundation.lazy.items
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.filled.LocationOn
-          import androidx.compose.material.icons.filled.Refresh
-          import androidx.compose.material3.*
-          import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.layout.ContentScale
-          import androidx.compose.ui.platform.LocalContext
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.text.style.TextOverflow
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import coil.compose.AsyncImage
-          import com.example.divarfilter.data.AdClassification
-          import com.example.divarfilter.data.AdItem
+          @Composable
+          fun DivarFilterTheme(content: @Composable () -> Unit) {
+              MaterialTheme(
+                  colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+                  content = content
+              )
+          }
 
           @OptIn(ExperimentalMaterial3Api::class)
           @Composable
@@ -607,44 +621,6 @@ jobs:
                   }
               }
           }
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/theme/Theme.kt
-          package com.example.divarfilter.theme
-
-          import androidx.compose.foundation.isSystemInDarkTheme
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.Composable
-          import androidx.compose.ui.graphics.Color
-
-          private val LightColors = lightColorScheme(
-              primary = Color(0xFFD32F2F),
-              secondary = Color(0xFF616161)
-          )
-          private val DarkColors = darkColorScheme(
-              primary = Color(0xFFEF5350),
-              secondary = Color(0xFFBDBDBD)
-          )
-
-          @Composable
-          fun DivarFilterTheme(content: @Composable () -> Unit) {
-              MaterialTheme(
-                  colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
-                  content = content
-              )
-          }
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/MainActivity.kt
-          package com.example.divarfilter
-
-          import android.os.Bundle
-          import androidx.activity.ComponentActivity
-          import androidx.activity.compose.setContent
-          import androidx.lifecycle.viewmodel.compose.viewModel
-          import com.example.divarfilter.theme.DivarFilterTheme
-          import com.example.divarfilter.ui.MainScreen
-          import com.example.divarfilter.ui.MainViewModel
 
           class MainActivity : ComponentActivity() {
               override fun onCreate(savedInstanceState: Bundle?) {
@@ -660,7 +636,7 @@ jobs:
           EOF
 
       - name: Build APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
