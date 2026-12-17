@@ -36,6 +36,7 @@ jobs:
         run: |
           mkdir -p app/src/main/java/com/example/divarfilter
           mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
 
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
@@ -84,8 +85,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 9
-                  versionName = "9.0"
+                  versionCode = 10
+                  versionName = "10.0"
               }
 
               buildTypes {
@@ -129,8 +130,8 @@ jobs:
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <application
                   android:allowBackup="true"
-                  android:label="فیلتر دیوار شیراز"
-                  android:icon="@android:drawable/ic_menu_search"
+                  android:label="اسطوره | فیلتر شیراز"
+                  android:icon="@drawable/ic_asotureh_logo"
                   android:supportsRtl="true"
                   android:theme="@style/Theme.DivarFilter">
                   <activity
@@ -152,6 +153,37 @@ jobs:
           </resources>
           EOF
 
+          cat << 'EOF' > app/src/main/res/drawable/ic_asotureh_logo.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#7F0000"
+                  android:pathData="M54,4 L98,28 L98,72 L54,104 L10,72 L10,28 Z"/>
+              <path
+                  android:fillColor="#C62828"
+                  android:pathData="M54,12 L90,32 L90,68 L54,94 L18,68 L18,32 Z"/>
+              <path
+                  android:fillColor="#FFD54F"
+                  android:pathData="M54,18 L72,39 L63,39 L54,28 L45,39 L36,39 Z"/>
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M54,38 L73,79 L63,79 L58.5,68 L49.5,68 L45,79 L35,79 Z M54,50 L58.5,61 L49.5,61 Z"/>
+              <path
+                  android:fillColor="#FFC107"
+                  android:pathData="M26,45 L33,45 L33,75 L26,75 Z"/>
+              <path
+                  android:fillColor="#FFC107"
+                  android:pathData="M75,45 L82,45 L82,75 L75,75 Z"/>
+              <path
+                  android:fillColor="#FFD54F"
+                  android:pathData="M54,5 L56.7,11 L63,11.7 L58.3,16 L59.5,22 L54,19 L48.5,22 L49.7,16 L45,11.7 L51.3,11 Z"/>
+          </vector>
+          EOF
+
           cat << 'EOF' > app/src/main/java/com/example/divarfilter/MainActivity.kt
           package com.example.divarfilter
 
@@ -162,6 +194,7 @@ jobs:
           import android.os.Bundle
           import androidx.activity.ComponentActivity
           import androidx.activity.compose.setContent
+          import androidx.compose.foundation.Image
           import androidx.compose.foundation.background
           import androidx.compose.foundation.clickable
           import androidx.compose.foundation.isSystemInDarkTheme
@@ -173,7 +206,7 @@ jobs:
           import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.material.icons.Icons
           import androidx.compose.material.icons.filled.CheckCircle
-          import androidx.compose.material.icons.filled.LocationOn
+          import androidx.compose.material.icons.filled.Phone
           import androidx.compose.material.icons.filled.Refresh
           import androidx.compose.material3.*
           import androidx.compose.runtime.*
@@ -183,6 +216,7 @@ jobs:
           import androidx.compose.ui.graphics.Color
           import androidx.compose.ui.layout.ContentScale
           import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.res.painterResource
           import androidx.compose.ui.text.font.FontWeight
           import androidx.compose.ui.text.style.TextOverflow
           import androidx.compose.ui.unit.dp
@@ -213,7 +247,6 @@ jobs:
           import retrofit2.http.POST
           import retrofit2.http.Path
           import java.util.concurrent.TimeUnit
-          import kotlin.math.abs
 
           fun JsonObject.str(key: String): String? {
               val el = get(key) ?: return null
@@ -344,7 +377,6 @@ jobs:
               private fun parseNumberOrDateString(s: String, nowMs: Long): Long? {
                   val cleaned = s.trim()
                   if (cleaned.isEmpty()) return null
-                  // epoch عددی
                   val num = cleaned.toLongOrNull()
                   if (num != null) {
                       return when {
@@ -353,7 +385,6 @@ jobs:
                           else -> null
                       }
                   }
-                  // ISO date
                   try {
                       if (cleaned.contains("T") && (cleaned.contains("-") || cleaned.contains(":"))) {
                           val s2 = cleaned.substringBefore(".").replace("Z", "+00:00")
@@ -438,7 +469,6 @@ jobs:
 
               private fun parseRelative(text: String, nowMs: Long): Pair<Boolean, Long?>? {
                   val n = normalize(text)
-                  // اگر عبارت‌های دقیق‌تر ساعت/دقیقه/لحظه هست، اول آن‌ها را بررسی کن
                   if (n.contains("لحظاتی پیش") || n.contains("لحظه پیش") ||
                       n.contains("چند لحظه") || n.contains("هم اکنون") ||
                       n.contains("هم‌اکنون") || n.contains("همین الان") ||
@@ -460,7 +490,6 @@ jobs:
                       val hours = m.groupValues[1].toLongOrNull() ?: 0L
                       return Pair(hours <= 24L, nowMs - hours * 60 * 60_000L)
                   }
-                  // عبارت‌های قدیمی
                   if (n.contains("روز پیش") || n.contains("روز قبل") ||
                       n.contains("هفته پیش") || n.contains("هفته قبل") ||
                       n.contains("ماه پیش") || n.contains("ماه قبل") ||
@@ -491,7 +520,9 @@ jobs:
                   if (detail != null) collectStringsSkippingSimilar(detail, detailTexts)
                   val combined = (cardText + " " + detailTexts.joinToString(" ")).trim()
                   val rel = parseRelative(combined, nowMs)
-                  if (rel != null) return rel
+                  if (rel != null) {
+                      return Pair(rel.first, rel.second ?: nowMs)
+                  }
                   return Pair(true, nowMs)
               }
           }
@@ -536,7 +567,6 @@ jobs:
               )
 
               private val excludedAreas = listOf(
-                  // مناطق قبلی
                   "صدرا", "شهرک گلستان", "گلستان", "میانرود", "میان رود",
                   "حجت آباد", "حجت‌آباد", "دو کوهک", "دوکوهک", "گویم", "قلات",
                   "مدرس", "نواب صفوی", "نوابصفوی", "اکبر آباد", "اکبرآباد",
@@ -544,7 +574,6 @@ jobs:
                   "ماه فیروزان", "ماهفیروزان", "کیان آباد", "کیانآباد",
                   "شریف آباد", "شریفآباد", "ده پیاله", "دهپیاله",
                   "دست خضر", "دستخضر",
-                  // مناطق جدید
                   "بلوار اتحاد", "اتحاد",
                   "دوران",
                   "وزیر آباد", "وزیرآباد",
@@ -553,7 +582,7 @@ jobs:
                   "مسلم",
                   "میدان الله", "میدان‌الله", "میدان اله",
                   "فرصت شیرازی", "فرصت‌شیرازی",
-                  "دارالرحمه", "دار الرحمه", "دارالرحمه",
+                  "دارالرحمه", "دار الرحمه",
                   "شیشه گری", "شیشه‌گری",
                   "نصر آباد", "نصرآباد",
                   "احمدی شمالی",
@@ -644,9 +673,16 @@ jobs:
                   .build()
                   .create(DivarApi::class.java)
 
-              /**
-               * جستجوی سریع در دسته کلی املاک (۱ درخواست) برای بررسی آگهی‌های جدید
-               */
+              data class RawPost(
+                  val token: String,
+                  val title: String,
+                  val subtitle: String,
+                  val price: String,
+                  val imageUrl: String?,
+                  val fullText: String,
+                  val isRentHint: Boolean
+              )
+
               suspend fun fetchQuickNewCandidates(
                   cityId: String = "6"
               ): List<RawPost> = withContext(Dispatchers.IO) {
@@ -669,9 +705,6 @@ jobs:
                   emptyList()
               }
 
-              /**
-               * جستجوی کامل در دسته‌های مشخص (برای بارگذاری اولیه/بروزرسانی کامل)
-               */
               suspend fun fetchFullSearchRaw(
                   cityId: String = "6",
                   onProgress: (String) -> Unit = {}
@@ -713,24 +746,12 @@ jobs:
                   all
               }
 
-              data class RawPost(
-                  val token: String,
-                  val title: String,
-                  val subtitle: String,
-                  val price: String,
-                  val imageUrl: String?,
-                  val fullText: String,
-                  val isRentHint: Boolean
-              )
-
               suspend fun verifyCandidate(
                   raw: RawPost,
                   nowMs: Long
               ): AdItem? = withContext(Dispatchers.IO) {
-                  // 1. فیلتر سریع روی متن کارت
                   if (!filter.passes(raw.fullText)) return@withContext null
 
-                  // 2. دریافت جزئیات
                   val detailList = mutableListOf<JsonObject>()
                   val d1 = fetchSingleWithRetry { api.getPostDetailsV2(raw.token) }
                   if (d1 != null) detailList.add(d1)
@@ -783,7 +804,6 @@ jobs:
                   if (!filter.passes(combined)) return@withContext null
                   if (containsConsultantProfile(combined)) return@withContext null
 
-                  // 3. فیلتر ۲۴ ساعت گذشته
                   val timeResult = TimeFilter.isWithinLast24Hours(
                       raw.fullText,
                       detailList.firstOrNull(),
@@ -792,10 +812,8 @@ jobs:
                   if (!timeResult.first) return@withContext null
                   val createdAt = timeResult.second
 
-                  // 4. تشخیص فروش یا اجاره
                   val isRent = detectIsRent(raw, detailList, combined)
 
-                  // 5. فیلتر قیمت برای فروش (بالای ۵ میلیارد)
                   if (!isRent) {
                       val candidates = mutableListOf<String>()
                       if (raw.price != "قیمت نامشخص" && raw.price.isNotBlank()) candidates.add(raw.price)
@@ -832,7 +850,6 @@ jobs:
                       head.contains("ودیعه") || head.contains("اجاره‌ای")
                   ) return true
 
-                  // بررسی category در جزئیات
                   val catValues = mutableListOf<String>()
                   fun scanCat(el: JsonElement) {
                       when {
@@ -1307,7 +1324,6 @@ jobs:
               private var pollingJob: Job? = null
               private var isBusy = false
 
-              // کش آگهی‌های تأییدشده و توکن‌های ردشده
               private val verifiedCache = LinkedHashMap<String, AdItem>()
               private val rejectedTokens = mutableSetOf<String>()
               private val knownTokens = mutableSetOf<String>()
@@ -1328,14 +1344,12 @@ jobs:
                   pollingJob = viewModelScope.launch {
                       var lastFullRefresh = System.currentTimeMillis()
                       while (isActive) {
-                          delay(60_000L) // هر ۱ دقیقه
+                          delay(60_000L)
                           val now = System.currentTimeMillis()
                           if (now - lastFullRefresh >= 3_600_000L) {
-                              // هر ۱ ساعت بروزرسانی کامل
                               fullRefresh(silent = true)
                               lastFullRefresh = now
                           } else {
-                              // بررسی سریع آگهی‌های جدید
                               pollNewAds()
                           }
                       }
@@ -1360,7 +1374,6 @@ jobs:
                               if (!silent) _progress.value = msg
                           }
 
-                          // حذف آگهی‌های منقضی‌شده (قدیمی‌تر از ۲۴ ساعت) از کش
                           val iterator = verifiedCache.entries.iterator()
                           while (iterator.hasNext()) {
                               val e = iterator.next()
@@ -1426,31 +1439,24 @@ jobs:
                               }
                           }
 
-                          var addedAny = false
                           for (raw in newCandidates) {
                               delay(500)
                               val verified = repository.verifyCandidate(raw, nowMs)
                               if (verified != null) {
                                   verifiedCache[raw.token] = verified
-                                  addedAny = true
                               } else {
                                   rejectedTokens.add(raw.token)
                               }
                           }
 
-                          // حذف آگهی‌های قدیمی‌تر از ۲۴ ساعت
                           val current = verifiedCache.values
                               .filter { nowMs - it.createdAtMs <= TimeFilter.DAY_MS }
                               .toList()
 
-                          if (addedAny || current.size != verifiedCache.size) {
-                              publishAds(current)
-                          } else {
-                              publishAds(current)
-                          }
+                          publishAds(current)
                       } catch (_: Exception) {
                       } finally {
-                      isBusy = false
+                          isBusy = false
                       }
                   }
               }
@@ -1488,12 +1494,12 @@ jobs:
           }
 
           private val LightColors = lightColorScheme(
-              primary = Color(0xFFD32F2F),
-              secondary = Color(0xFF616161)
+              primary = Color(0xFFB71C1C),
+              secondary = Color(0xFF5D4037)
           )
           private val DarkColors = darkColorScheme(
               primary = Color(0xFFEF5350),
-              secondary = Color(0xFFBDBDBD)
+              secondary = Color(0xFFBCAAA4)
           )
 
           @Composable
@@ -1502,6 +1508,104 @@ jobs:
                   colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
                   content = content
               )
+          }
+
+          @Composable
+          private fun BrandHeader() {
+              val ctx = LocalContext.current
+              Surface(
+                  color = Color(0xFF7F0000),
+                  shadowElevation = 4.dp,
+                  modifier = Modifier.fillMaxWidth()
+              ) {
+                  Column(
+                      modifier = Modifier
+                          .fillMaxWidth()
+                          .padding(horizontal = 12.dp, vertical = 8.dp)
+                  ) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                          Image(
+                              painter = painterResource(id = R.drawable.ic_asotureh_logo),
+                              contentDescription = "لوگوی اسطوره",
+                              modifier = Modifier.size(42.dp)
+                          )
+                          Spacer(Modifier.width(10.dp))
+                          Column(Modifier.weight(1f)) {
+                              Text(
+                                  text = "بانک اطلاعات املاک اسطوره",
+                                  color = Color(0xFFFFD54F),
+                                  fontWeight = FontWeight.Bold,
+                                  fontSize = 15.sp
+                              )
+                              Text(
+                                  text = "آگهی‌های شخصی شیراز",
+                                  color = Color.White,
+                                  fontSize = 12.sp
+                              )
+                          }
+                      }
+                      Spacer(Modifier.height(6.dp))
+                      Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.spacedBy(8.dp)
+                      ) {
+                          Row(
+                              verticalAlignment = Alignment.CenterVertically,
+                              modifier = Modifier
+                                  .weight(1f)
+                                  .clip(RoundedCornerShape(8.dp))
+                                  .background(Color(0x33FFFFFF))
+                                  .clickable {
+                                      ctx.startActivity(
+                                          Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171163827"))
+                                      )
+                                  }
+                                  .padding(horizontal = 8.dp, vertical = 5.dp)
+                          ) {
+                              Icon(
+                                  Icons.Default.Phone,
+                                  contentDescription = null,
+                                  tint = Color(0xFFFFD54F),
+                                  modifier = Modifier.size(15.dp)
+                              )
+                              Spacer(Modifier.width(4.dp))
+                              Text(
+                                  text = "09171163827 عباسی",
+                                  color = Color.White,
+                                  fontSize = 11.sp,
+                                  fontWeight = FontWeight.Medium
+                              )
+                          }
+                          Row(
+                              verticalAlignment = Alignment.CenterVertically,
+                              modifier = Modifier
+                                  .weight(1f)
+                                  .clip(RoundedCornerShape(8.dp))
+                                  .background(Color(0x33FFFFFF))
+                                  .clickable {
+                                      ctx.startActivity(
+                                          Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171047811"))
+                                      )
+                                  }
+                                  .padding(horizontal = 8.dp, vertical = 5.dp)
+                          ) {
+                              Icon(
+                                  Icons.Default.Phone,
+                                  contentDescription = null,
+                                  tint = Color(0xFFFFD54F),
+                                  modifier = Modifier.size(15.dp)
+                              )
+                              Spacer(Modifier.width(4.dp))
+                              Text(
+                                  text = "09171047811 جمالی",
+                                  color = Color.White,
+                                  fontSize = 11.sp,
+                                  fontWeight = FontWeight.Medium
+                              )
+                          }
+                      }
+                  }
+              }
           }
 
           @OptIn(ExperimentalMaterial3Api::class)
@@ -1516,39 +1620,32 @@ jobs:
               val progress by viewModel.progress.collectAsState()
               val listState = rememberLazyListState()
 
-              val titleText = when (val s = state) {
-                  is UiState.Success -> "آگهی‌های شخصی شیراز (${s.ads.size})"
-                  else -> "آگهی‌های شخصی شیراز"
-              }
+              Column(Modifier.fillMaxSize()) {
+                  BrandHeader()
 
-              Scaffold(
-                  topBar = {
-                      TopAppBar(
-                          title = {
-                              Row(verticalAlignment = Alignment.CenterVertically) {
-                                  Icon(
-                                      Icons.Default.LocationOn,
-                                      contentDescription = null,
-                                      tint = MaterialTheme.colorScheme.primary,
-                                      modifier = Modifier.size(22.dp)
-                                  )
-                                  Spacer(Modifier.width(4.dp))
-                                  Text(
-                                      text = titleText,
-                                      fontSize = 18.sp,
-                                      fontWeight = FontWeight.Bold
-                                  )
-                              }
-                          },
-                          actions = {
-                              IconButton(onClick = { viewModel.refresh() }) {
-                                  Icon(Icons.Default.Refresh, contentDescription = "بروزرسانی")
-                              }
+                  TopAppBar(
+                      title = {
+                          val titleText = when (val s = state) {
+                              is UiState.Success -> "آگهی‌های شخصی (${s.ads.size})"
+                              else -> "آگهی‌های شخصی شیراز"
                           }
+                          Text(
+                              text = titleText,
+                              fontSize = 15.sp,
+                              fontWeight = FontWeight.Bold
+                          )
+                      },
+                      actions = {
+                          IconButton(onClick = { viewModel.refresh() }) {
+                              Icon(Icons.Default.Refresh, contentDescription = "بروزرسانی")
+                          }
+                      },
+                      colors = TopAppBarDefaults.topAppBarColors(
+                          containerColor = MaterialTheme.colorScheme.surface
                       )
-                  }
-              ) { padding ->
-                  Box(Modifier.padding(padding).fillMaxSize()) {
+                  )
+
+                  Box(Modifier.weight(1f).fillMaxWidth()) {
                       when (val s = state) {
                           is UiState.Loading -> LoadingBox(progress)
                           is UiState.Error -> ErrorBox(s.message, viewModel::refresh)
@@ -1563,20 +1660,20 @@ jobs:
               Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
                       CircularProgressIndicator()
-                      Spacer(Modifier.height(12.dp))
-                      Text(progress)
+                      Spacer(Modifier.height(10.dp))
+                      Text(progress, fontSize = 13.sp)
                   }
               }
           }
 
           @Composable
           private fun ErrorBox(message: String, onRetry: () -> Unit) {
-              Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+              Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                      Text("خطا در دریافت اطلاعات", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                      Spacer(Modifier.height(8.dp))
-                      Text(message, color = Color.Red, fontSize = 14.sp)
-                      Spacer(Modifier.height(16.dp))
+                      Text("خطا در دریافت اطلاعات", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                      Spacer(Modifier.height(6.dp))
+                      Text(message, color = Color.Red, fontSize = 13.sp)
+                      Spacer(Modifier.height(12.dp))
                       Button(onClick = onRetry) { Text("تلاش مجدد") }
                   }
               }
@@ -1597,15 +1694,14 @@ jobs:
               }
               if (sorted.isEmpty()) {
                   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                      Text("آگهی شخصی ۲۴ ساعت اخیر یافت نشد", color = Color.Gray)
+                      Text("آگهی شخصی ۲۴ ساعت اخیر یافت نشد", color = Color.Gray, fontSize = 13.sp)
                   }
               } else {
                   LazyColumn(
                       state = listState,
-                      contentPadding = PaddingValues(12.dp),
-                      verticalArrangement = Arrangement.spacedBy(10.dp)
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                      verticalArrangement = Arrangement.spacedBy(6.dp)
                   ) {
-                      // بدون key تا با انتقال آگهی به انتهای لیست، صفحه پرش نکند
                       items(sorted) { ad ->
                           AdCard(ad, onToggleReviewed)
                       }
@@ -1623,22 +1719,25 @@ jobs:
                       .clickable {
                           ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ad.url)))
                       },
-                  shape = RoundedCornerShape(12.dp),
+                  shape = RoundedCornerShape(10.dp),
                   colors = CardDefaults.cardColors(containerColor = cardColor),
-                  elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                  elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
               ) {
-                  Row(Modifier.padding(12.dp)) {
+                  Row(
+                      modifier = Modifier.padding(8.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                  ) {
                       if (!ad.imageUrl.isNullOrBlank()) {
                           AsyncImage(
                               model = ad.imageUrl,
                               contentDescription = null,
                               contentScale = ContentScale.Crop,
                               modifier = Modifier
-                                  .size(100.dp)
-                                  .clip(RoundedCornerShape(8.dp))
+                                  .size(78.dp)
+                                  .clip(RoundedCornerShape(7.dp))
                                   .background(Color(0xFFEEEEEE))
                           )
-                          Spacer(Modifier.width(12.dp))
+                          Spacer(Modifier.width(8.dp))
                       }
                       Column(Modifier.weight(1f)) {
                           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1647,45 +1746,51 @@ jobs:
                                       Icons.Default.CheckCircle,
                                       contentDescription = "بررسی شده",
                                       tint = Color(0xFF2E7D32),
-                                      modifier = Modifier.size(18.dp)
+                                      modifier = Modifier.size(15.dp)
                                   )
-                                  Spacer(Modifier.width(4.dp))
+                                  Spacer(Modifier.width(3.dp))
                               }
                               Text(
                                   ad.title,
                                   fontWeight = FontWeight.Bold,
+                                  fontSize = 13.sp,
                                   maxLines = 2,
                                   overflow = TextOverflow.Ellipsis,
                                   modifier = Modifier.weight(1f)
                               )
                           }
-                          Spacer(Modifier.height(4.dp))
-                          Text(
-                              ad.subtitle,
-                              fontSize = 13.sp,
-                              color = Color.DarkGray,
-                              maxLines = 2,
-                              overflow = TextOverflow.Ellipsis
-                          )
-                          Spacer(Modifier.height(6.dp))
-                          Text(
-                              ad.price,
-                              color = MaterialTheme.colorScheme.primary,
-                              fontWeight = FontWeight.SemiBold
-                          )
-                          Spacer(Modifier.height(2.dp))
+                          if (ad.subtitle.isNotBlank()) {
+                              Spacer(Modifier.height(2.dp))
+                              Text(
+                                  ad.subtitle,
+                                  fontSize = 11.sp,
+                                  color = Color.DarkGray,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
+                          }
+                          Spacer(Modifier.height(3.dp))
                           Row(
                               verticalAlignment = Alignment.CenterVertically,
-                              horizontalArrangement = Arrangement.End,
                               modifier = Modifier.fillMaxWidth()
                           ) {
+                              Text(
+                                  ad.price,
+                                  color = MaterialTheme.colorScheme.primary,
+                                  fontWeight = FontWeight.SemiBold,
+                                  fontSize = 12.sp,
+                                  modifier = Modifier.weight(1f),
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
                               TextButton(
                                   onClick = { onToggleReviewed(ad) },
-                                  contentPadding = PaddingValues(0.dp)
+                                  contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                  modifier = Modifier.height(26.dp)
                               ) {
                                   Text(
-                                      if (ad.isReviewed) "بررسی‌شده ✓ (لغو)" else "علامت‌گذاری به عنوان بررسی‌شده",
-                                      fontSize = 11.sp
+                                      if (ad.isReviewed) "بررسی‌شده ✓" else "بررسی‌شده",
+                                      fontSize = 10.sp
                                   )
                               }
                           }
