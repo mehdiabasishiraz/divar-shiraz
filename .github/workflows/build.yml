@@ -84,8 +84,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "2.0"
               }
 
               buildTypes {
@@ -188,12 +188,19 @@ jobs:
           import androidx.lifecycle.viewmodel.compose.viewModel
           import coil.compose.AsyncImage
           import com.google.gson.JsonArray
+          import com.google.gson.JsonElement
           import com.google.gson.JsonObject
           import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.async
+          import kotlinx.coroutines.awaitAll
+          import kotlinx.coroutines.coroutineScope
+          import kotlinx.coroutines.delay
           import kotlinx.coroutines.flow.MutableStateFlow
           import kotlinx.coroutines.flow.StateFlow
           import kotlinx.coroutines.flow.asStateFlow
           import kotlinx.coroutines.launch
+          import kotlinx.coroutines.sync.Semaphore
+          import kotlinx.coroutines.sync.withPermit
           import kotlinx.coroutines.withContext
           import okhttp3.OkHttpClient
           import okhttp3.logging.HttpLoggingInterceptor
@@ -201,7 +208,9 @@ jobs:
           import retrofit2.Retrofit
           import retrofit2.converter.gson.GsonConverterFactory
           import retrofit2.http.Body
+          import retrofit2.http.GET
           import retrofit2.http.POST
+          import retrofit2.http.Path
           import java.util.concurrent.TimeUnit
 
           fun JsonObject.str(key: String): String? {
@@ -218,6 +227,34 @@ jobs:
           fun JsonObject.arr(key: String): JsonArray? {
               val el = get(key) ?: return null
               return if (el.isJsonArray) el.asJsonArray else null
+          }
+
+          fun collectStringValues(el: JsonElement, out: MutableList<String>) {
+              when {
+                  el.isJsonPrimitive -> {
+                      val p = el.asJsonPrimitive
+                      if (p.isString) out.add(p.asString)
+                  }
+                  el.isJsonArray -> el.asJsonArray.forEach { collectStringValues(it, out) }
+                  el.isJsonObject -> el.asJsonObject.entrySet().forEach { (_, v) ->
+                      collectStringValues(v, out)
+                  }
+              }
+          }
+
+          fun collectAllStrings(el: JsonElement, out: MutableList<String>) {
+              when {
+                  el.isJsonPrimitive -> {
+                      val p = el.asJsonPrimitive
+                      if (p.isString) out.add(p.asString)
+                      else out.add(p.toString())
+                  }
+                  el.isJsonArray -> el.asJsonArray.forEach { collectAllStrings(it, out) }
+                  el.isJsonObject -> el.asJsonObject.entrySet().forEach { (k, v) ->
+                      out.add(k)
+                      collectAllStrings(v, out)
+                  }
+              }
           }
 
           sealed class AdClassification {
@@ -246,6 +283,12 @@ jobs:
           interface DivarApi {
               @POST("v8/postlist/w/search")
               suspend fun searchAds(@Body body: Any): Response<JsonObject>
+
+              @GET("v8/posts-v2/web/{token}")
+              suspend fun getPostDetailsV2(@Path("token") token: String): Response<JsonObject>
+
+              @GET("v8/post/{token}")
+              suspend fun getPostDetails(@Path("token") token: String): Response<JsonObject>
           }
 
           class AdFilter {
@@ -259,32 +302,40 @@ jobs:
                   "بنگاه" to "ذکر بنگاه",
                   "مشاور" to "ذکر مشاور",
                   "دفتر املاک" to "ذکر دفتر املاک",
-                  "همکاری با املاک" to "عبارت همکاری با املاک"
+                  "همکاری با املاک" to "عبارت همکاری با املاک",
+                  "کد ملک" to "ذکر کد ملک",
+                  "کد فایل" to "ذکر کد فایل",
+                  "فایلینگ" to "ذکر فایلینگ",
+                  "کارشناس" to "ذکر کارشناس",
+                  "تیم فروش" to "ذکر تیم فروش",
+                  "مجتمع املاک" to "ذکر مجتمع املاک",
+                  "مسکن" to "ذکر مسکن"
               )
 
-              private val codePattern = Regex("(کد|شماره)\\s*[:\\-]?\\s*\\d{4,}")
+              private val codePattern = Regex("(کد|شماره|فایل)\\s*[:\\-]?\\s*\\d{3,}")
               private val longNumberPattern = Regex("\\d{10,}")
 
-              fun classify(text: String): AdClassification {
-                  val normalized = text
-                      .replace("\u200c", " ")
-                      .replace("\u200f", "")
-                      .replace("\u200e", "")
-                      .lowercase()
+              fun normalize(text: String): String = text
+                  .replace("\u200c", " ")
+                  .replace("\u200f", "")
+                  .replace("\u200e", "")
+                  .lowercase()
 
+              fun findReasons(text: String): List<String> {
+                  val normalized = normalize(text)
                   val reasons = mutableListOf<String>()
                   for ((keyword, label) in blacklist) {
                       if (normalized.contains(keyword)) reasons.add(label)
                   }
-                  if (codePattern.containsMatchIn(normalized)) reasons.add("الگوی کد ملک")
+                  if (codePattern.containsMatchIn(normalized)) reasons.add("الگوی کد ملک/فایل")
                   if (longNumberPattern.containsMatchIn(normalized)) reasons.add("شماره طولانی مشکوک")
-
-                  return if (reasons.isEmpty()) AdClassification.Personal
-                  else AdClassification.Suspicious(reasons.distinct())
+                  return reasons.distinct()
               }
           }
 
           class DivarRepository {
+              private val filter = AdFilter()
+
               private val okHttp: OkHttpClient = OkHttpClient.Builder()
                   .connectTimeout(20, TimeUnit.SECONDS)
                   .readTimeout(20, TimeUnit.SECONDS)
@@ -313,11 +364,9 @@ jobs:
                   .build()
                   .create(DivarApi::class.java)
 
-              private val filter = AdFilter()
-
-              suspend fun fetchAndFilter(cityId: String = "5"): FilterResult = withContext(Dispatchers.IO) {
+              suspend fun fetchAndFilter(cityId: String = "6"): FilterResult = withContext(Dispatchers.IO) {
                   val body = mapOf(
-                      "city_ids" to listOf(cityId),
+                      "city_ids" to listOf(cityId), // 6 = شیراز
                       "search_data" to mapOf(
                           "form_data" to mapOf(
                               "data" to mapOf(
@@ -334,13 +383,101 @@ jobs:
                   val root = response.body() ?: throw RuntimeException("پاسخ خالی از سرور")
 
                   val items = parseSearch(root, "شیراز")
-                  val classified = items.map { ad ->
-                      ad.copy(classification = filter.classify(ad.fullText))
+
+                  val sem = Semaphore(3)
+                  val classified = coroutineScope {
+                      items.map { ad ->
+                          async {
+                              sem.withPermit {
+                                  delay(120)
+                                  val detail = fetchDetailSafe(ad.token)
+                                  val detailTexts = mutableListOf<String>()
+                                  val detailReasons = mutableListOf<String>()
+
+                                  if (detail != null) {
+                                      collectStringValues(detail, detailTexts)
+                                      checkBusinessFlags(detail, detailReasons)
+                                  } else {
+                                      detailReasons.add("بررسی جزئیات آگهی ناموفق بود")
+                                  }
+
+                                  val detailText = detailTexts.joinToString(" ")
+                                  val combined = (ad.fullText + " " + detailText).trim()
+                                  val reasons = (filter.findReasons(combined) + detailReasons).distinct()
+
+                                  val detailPrice = if (detail != null) extractPriceFromDetail(detail) else null
+                                  val finalPrice = if (ad.price == "قیمت نامشخص" && !detailPrice.isNullOrBlank()) detailPrice else ad.price
+
+                                  val updated = ad.copy(
+                                      price = finalPrice,
+                                      fullText = combined
+                                  )
+
+                                  if (reasons.isEmpty()) {
+                                      updated.copy(classification = AdClassification.Personal)
+                                  } else {
+                                      updated.copy(classification = AdClassification.Suspicious(reasons))
+                                  }
+                              }
+                          }
+                      }.awaitAll()
                   }
 
                   val personal = classified.filter { it.classification is AdClassification.Personal }
                   val suspicious = classified.filter { it.classification is AdClassification.Suspicious }
                   FilterResult(personal, suspicious)
+              }
+
+              private suspend fun fetchDetailSafe(token: String): JsonObject? {
+                  try {
+                      val r1 = api.getPostDetailsV2(token)
+                      if (r1.isSuccessful) r1.body()?.let { return it }
+                  } catch (_: Exception) { }
+                  try {
+                      val r2 = api.getPostDetails(token)
+                      if (r2.isSuccessful) r2.body()?.let { return it }
+                  } catch (_: Exception) { }
+                  return null
+              }
+
+              private fun checkBusinessFlags(el: JsonElement, reasons: MutableList<String>) {
+                  val businessKeys = setOf(
+                      "business_data", "business_badge", "has_business_badge",
+                      "is_business", "official_store", "agency"
+                  )
+                  val sellerTypeKeys = setOf(
+                      "seller_type", "user_type", "account_type",
+                      "seller_account_type", "business_type", "advertiser_type"
+                  )
+
+                  when {
+                      el.isJsonObject -> {
+                          el.asJsonObject.entrySet().forEach { (k, v) ->
+                              val lk = k.lowercase()
+                              if (lk in sellerTypeKeys && v.isJsonPrimitive) {
+                                  val s = v.asString.lowercase()
+                                  if (s.contains("agency") || s.contains("business") ||
+                                      s.contains("broker") || s.contains("real_estate") ||
+                                      s.contains("official") || s.contains("store")
+                                  ) {
+                                      reasons.add("نوع فروشنده: کسب‌وکار / مشاور املاک")
+                                  }
+                              }
+                              if (lk in businessKeys && !v.isJsonNull) {
+                                  if (v.isJsonPrimitive) {
+                                      val p = v.asJsonPrimitive
+                                      if ((p.isBoolean && p.asBoolean) || (p.isString && p.asString.isNotBlank())) {
+                                          reasons.add("دارای نشان کسب‌وکار / املاک")
+                                      }
+                                  } else if (v.isJsonObject && v.asJsonObject.size() > 0) {
+                                      reasons.add("دارای اطلاعات کسب‌وکار / املاک")
+                                  }
+                              }
+                              checkBusinessFlags(v, reasons)
+                          }
+                      }
+                      el.isJsonArray -> el.asJsonArray.forEach { checkBusinessFlags(it, reasons) }
+                  }
               }
 
               private fun parseSearch(root: JsonObject, city: String): List<AdItem> {
@@ -357,21 +494,24 @@ jobs:
                                   val title = obj.str("title") ?: ""
                                   val subtitle = obj.str("subtitle") ?: ""
                                   val imageUrl = obj.str("image_url")
-                                  val price = payload?.obj("price")?.str("value")
+                                  val data = obj.obj("data")
+                                  val price = data?.str("middle_text")?.takeIf { it.isNotBlank() }
+                                      ?: data?.str("bottom_text")?.takeIf { it.isNotBlank() }
+                                      ?: payload?.str("price")
+                                      ?: payload?.obj("price")?.str("value")
                                       ?: payload?.str("title")
                                       ?: action?.str("title")
                                       ?: "قیمت نامشخص"
-                                  val data = obj.obj("data")
                                   val extra = buildString {
                                       data?.str("red_text")?.let { append(" ").append(it) }
                                       data?.str("middle_text")?.let { append(" ").append(it) }
                                       data?.str("bottom_text")?.let { append(" ").append(it) }
                                   }
-                                  val fullText = listOf(title, subtitle, extra, price).joinToString(" ")
+                                  val fullText = listOf(title, subtitle, extra).joinToString(" ")
                                   result.add(AdItem(token, title, subtitle, price, imageUrl, city, fullText, AdClassification.Personal))
                               }
                           }
-                      } catch (e: Exception) { }
+                      } catch (_: Exception) { }
                   }
 
                   if (result.isEmpty()) {
@@ -386,24 +526,41 @@ jobs:
                                   val title = data.str("title") ?: w.str("title") ?: ""
                                   val subtitle = data.str("subtitle") ?: ""
                                   val imageUrl = data.str("image_url") ?: w.str("image_url")
-                                  val price = payload?.obj("price")?.str("value")
+                                  val price = data.str("middle_text")?.takeIf { it.isNotBlank() }
+                                      ?: data.str("bottom_text")?.takeIf { it.isNotBlank() }
+                                      ?: payload?.str("price")
+                                      ?: payload?.obj("price")?.str("value")
                                       ?: payload?.str("title")
                                       ?: action?.str("title")
-                                      ?: data.str("middle_text")
                                       ?: "قیمت نامشخص"
                                   val extra = buildString {
                                       data.str("red_text")?.let { append(" ").append(it) }
                                       data.str("middle_text")?.let { append(" ").append(it) }
                                       data.str("bottom_text")?.let { append(" ").append(it) }
                                   }
-                                  val fullText = listOf(title, subtitle, extra, price).joinToString(" ")
+                                  val fullText = listOf(title, subtitle, extra).joinToString(" ")
                                   result.add(AdItem(token, title, subtitle, price, imageUrl, city, fullText, AdClassification.Personal))
                               }
-                          } catch (e: Exception) { }
+                          } catch (_: Exception) { }
                       }
                   }
 
                   return result
+              }
+
+              private fun extractPriceFromDetail(detail: JsonObject): String? {
+                  val all = mutableListOf<String>()
+                  collectAllStrings(detail, all)
+                  val joined = all.joinToString(" ")
+                  val priceIndex = all.indexOfFirst { it.equals("price", ignoreCase = true) || it.contains("قیمت") }
+                  if (priceIndex >= 0) {
+                      val nearby = all.drop(priceIndex).take(15).filter { it.isNotBlank() && it.length < 60 }
+                      val candidate = nearby.firstOrNull {
+                          it.any { ch -> ch.isDigit() } || it.contains("توافقی") || it.contains("رایگان")
+                      }
+                      if (candidate != null) return candidate
+                  }
+                  return null
               }
           }
 
@@ -418,7 +575,7 @@ jobs:
               private val _state = MutableStateFlow<UiState>(UiState.Loading)
               val state: StateFlow<UiState> = _state.asStateFlow()
 
-              private val SHIRAZ_CITY_ID = "5"
+              private val SHIRAZ_CITY_ID = "6"
 
               init { refresh() }
 
@@ -500,7 +657,7 @@ jobs:
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
                       CircularProgressIndicator()
                       Spacer(Modifier.height(12.dp))
-                      Text("در حال دریافت آگهی‌های شیراز...")
+                      Text("در حال دریافت و بررسی آگهی‌های شیراز...")
                   }
               }
           }
@@ -547,7 +704,7 @@ jobs:
                   val list = if (tab == 0) state.result.personal else state.result.suspicious
                   if (list.isEmpty()) {
                       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                          Text("آگهی‌ای در شیراز یافت نشد", color = Color.Gray)
+                          Text("آگهی‌ای یافت نشد", color = Color.Gray)
                       }
                   } else {
                       LazyColumn(
