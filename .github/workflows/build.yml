@@ -243,10 +243,10 @@ jobs:
               val suspicious: List<AdItem>
           )
 
-          interface DivarApi {
-              @POST("v8/postlist/w/search")
-              suspend fun searchAds(@Body body: Map<String, Any>): Response<JsonObject>
-          }
+interface DivarApi {
+    @POST("v8/postlist/w/search")
+    suspend fun searchAds(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<JsonObject>
+}
 
           class AdFilter {
               private val blacklist = listOf(
