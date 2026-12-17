@@ -84,8 +84,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 6
-                  versionName = "6.0"
+                  versionCode = 7
+                  versionName = "7.0"
               }
 
               buildTypes {
@@ -463,7 +463,7 @@ jobs:
                               }
                           }
                       } catch (_: Exception) { }
-                      delay(350)
+                      delay(400)
                   }
 
                   val preFiltered = allAds.filter { ad ->
@@ -479,7 +479,7 @@ jobs:
 
                   for ((idx, ad) in preFiltered.withIndex()) {
                       onProgress("بررسی جزئیات آگهی ${idx + 1} از ${preFiltered.size}...")
-                      delay(500)
+                      delay(550)
 
                       val detailList = mutableListOf<JsonObject>()
                       val d1 = fetchSingleWithRetry { api.getPostDetailsV2(ad.token) }
@@ -487,7 +487,7 @@ jobs:
 
                       val needsSecond = d1 == null || !hasSellerSection(d1)
                       if (needsSecond) {
-                          delay(300)
+                          delay(400)
                           val d2 = fetchSingleWithRetry { api.getPostDetails(ad.token) }
                           if (d2 != null) detailList.add(d2)
                       }
@@ -556,13 +556,13 @@ jobs:
                       n.contains("مشاور املاک") ||
                       n.contains("همه آگهی های املاک") ||
                       n.contains("همه آگهی‌های املاک") ||
-                      n.contains("فعالیت از") && (n.contains("مشاور") || n.contains("املاک"))
+                      (n.contains("فعالیت از") && (n.contains("مشاور") || n.contains("املاک")))
               }
 
               private suspend fun fetchSingleWithRetry(
                   call: suspend () -> Response<JsonObject>
               ): JsonObject? {
-                  val delays = listOf(1200L, 2500L, 4000L)
+                  val delays = listOf(1500L, 3000L, 5000L)
                   for (attempt in 0..2) {
                       try {
                           val r = call()
