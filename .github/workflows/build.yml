@@ -85,8 +85,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 22
-                  versionName = "22.0"
+                  versionCode = 23
+                  versionName = "23.0"
               }
 
               buildTypes {
@@ -354,29 +354,6 @@ jobs:
                   return s
               }
 
-              fun parsePriceParts(raw: String): List<Double> {
-                  if (raw.isBlank()) return emptyList()
-                  var s = clean(raw)
-                  s = Regex("(\\d)/(\\d)").replace(s, "$1.$2")
-                  val regex = Regex("(\\d+(?:\\.\\d+)?)\\s*(میلیارد|همت|میلیون|هزار)?")
-                  val matches = regex.findAll(s).toList()
-                  val parts = mutableListOf<Double>()
-                  for (m in matches) {
-                      val num = m.groupValues[1].toDoubleOrNull() ?: continue
-                      val unit = m.groupValues[2]
-                      val valToman = when (unit) {
-                          "میلیارد", "همت" -> num * 1_000_000_000.0
-                          "میلیون" -> num * 1_000_000.0
-                          "هزار" -> num * 1_000.0
-                          else -> if (num >= 1_000_000.0) num else null
-                      }
-                      if (valToman != null && valToman >= 500_000.0) {
-                          parts.add(valToman)
-                      }
-                  }
-                  return parts
-              }
-
               fun looksLikePrice(raw: String): Boolean {
                   val s = normalizeDigits(raw)
                   if (s.contains("تومان") || s.contains("میلیارد") || s.contains("میلیون") ||
@@ -387,7 +364,7 @@ jobs:
           }
 
           object TimeHelper {
-              const val DAY_MS = 24 * 60 * 60 * 1000L
+              const val RETENTION_MS = 7 * 24 * 60 * 60 * 1000L
               private const val GRACE_MS = 15 * 60 * 1000L
 
               fun normalize(s: String): String {
@@ -415,46 +392,47 @@ jobs:
                   }
                   Regex("([0-9]+)\\s*دقیقه\\s*پیش").find(n)?.let { m ->
                       val mins = m.groupValues[1].toLongOrNull() ?: 0L
-                      return Pair(mins <= 1440L, nowMs - mins * 60_000L)
+                      return Pair(mins <= 7 * 1440L, nowMs - mins * 60_000L)
                   }
                   Regex("([0-9]+)\\s*ساعت\\s*پیش").find(n)?.let { m ->
                       val hours = m.groupValues[1].toLongOrNull() ?: 0L
-                      return Pair(hours <= 24L, nowMs - hours * 60 * 60_000L)
+                      return Pair(hours <= 7 * 24L, nowMs - hours * 60 * 60_000L)
                   }
                   Regex("([0-9]+)\\s*روز\\s*پیش").find(n)?.let { m ->
                       val days = m.groupValues[1].toLongOrNull() ?: 0L
-                      return Pair(days <= 0L, nowMs - days * DAY_MS - 3600_000L)
+                      return Pair(days <= 7L, nowMs - days * 24 * 60 * 60_000L)
                   }
-                  if (n.contains("هفته پیش") || n.contains("هفته قبل") ||
-                      n.contains("ماه پیش") || n.contains("ماه قبل") ||
-                      n.contains("سال پیش")
-                  ) return Pair(false, nowMs - 7 * DAY_MS)
-
+                  if (n.contains("هفته پیش") || n.contains("هفته قبل")) {
+                      return Pair(true, nowMs - 7 * 24 * 60 * 60_000L)
+                  }
+                  if (n.contains("ماه پیش") || n.contains("ماه قبل") || n.contains("سال پیش")) {
+                      return Pair(false, nowMs - 30 * 24 * 60 * 60_000L)
+                  }
                   if (n.contains("امروز")) return Pair(true, nowMs - 60 * 60_000L)
+                  if (n.contains("دیروز")) return Pair(true, nowMs - 24 * 60 * 60_000L)
                   return null
               }
 
-              fun isDefinitelyOlderThan24h(timeHint: String): Boolean {
+              fun isDefinitelyOlderThan7Days(timeHint: String): Boolean {
                   if (timeHint.isBlank()) return false
                   val n = normalize(timeHint)
                   if (n.contains("لحظاتی پیش") || n.contains("لحظه پیش") ||
                       n.contains("دقیقه پیش") || n.contains("ساعت پیش") ||
-                      n.contains("امروز") || n.contains("نیم ساعت") ||
-                      n.contains("همین حالا") || n.contains("هم اکنون") ||
-                      n.contains("دیروز")
+                      n.contains("امروز") || n.contains("دیروز") ||
+                      n.contains("نیم ساعت") || n.contains("همین حالا") ||
+                      n.contains("هم اکنون")
                   ) return false
                   Regex("([0-9]+)\\s*روز\\s*پیش").find(n)?.let { m ->
                       val days = m.groupValues[1].toLongOrNull() ?: 0L
-                      return days > 1L
+                      return days > 7L
                   }
-                  if (n.contains("هفته پیش") || n.contains("هفته قبل") ||
-                      n.contains("ماه پیش") || n.contains("ماه قبل") ||
-                      n.contains("سال پیش")
-                  ) return true
+                  if (n.contains("ماه پیش") || n.contains("ماه قبل") || n.contains("سال پیش")) {
+                      return true
+                  }
                   return false
               }
 
-              fun isWithinLast24h(
+              fun isWithinLast7Days(
                   cardTimeText: String,
                   detail: JsonObject?,
                   nowMs: Long
@@ -466,7 +444,7 @@ jobs:
                       val ts = extractTimestamp(detail, nowMs)
                       if (ts != null) {
                           val age = nowMs - ts
-                          val ok = age in -GRACE_MS..DAY_MS
+                          val ok = age in -GRACE_MS..RETENTION_MS
                           return Pair(ok, ts)
                       }
                   }
@@ -521,7 +499,7 @@ jobs:
                                                   } else null
                                               } catch (_: Exception) { null }
                                           }
-                                          if (ts != null && ts in (nowMs - 5 * 365 * DAY_MS)..(nowMs + DAY_MS)) {
+                                          if (ts != null && ts in (nowMs - 10 * 365 * 24 * 60 * 60 * 1000L)..(nowMs + 24 * 60 * 60 * 1000L)) {
                                               result = ts
                                           }
                                       }
@@ -548,6 +526,7 @@ jobs:
                   "مشاور فروش",
                   "مشاور رهن",
                   "مشاور اجاره",
+                  "مشاور ملکی",
                   "پروفایل مشاور",
                   "پروفایل مشاور املاک",
                   "فعالیت از",
@@ -577,13 +556,33 @@ jobs:
                   "کارشناس املاک",
                   "کارشناس مسکن",
                   "کارشناس رهن",
+                  "کارشناس ملکی",
+                  "کارشناس شما",
+                  "کارگزار ملک",
+                  "کارگزار املاک",
                   "دفتر املاک",
                   "شرکت املاک",
                   "گروه املاک",
                   "مجموعه املاک",
                   "املاک و مستغلات",
                   "دلال",
-                  "واسطه"
+                  "واسطه",
+                  "عدم همکاری",
+                  "همکار محترم",
+                  "همکاران محترم",
+                  "لطفا بدون واسطه",
+                  "لطفاً بدون واسطه",
+                  "مشاور محترم",
+                  "آژانس مسکن",
+                  "دفتر مشاور",
+                  "کارشناس رسمی",
+                  "امور ملکی",
+                  "کارشناس امور ملکی",
+                  "کارشناس فروش و رهن",
+                  "مشاور خرید و فروش",
+                  "مشاور فروش و اجاره",
+                  "پاسخگویی 24 ساعته",
+                  "پاسخگویی شبانه روزی"
               )
 
               private val excludedTypes = listOf(
@@ -605,42 +604,59 @@ jobs:
                   "کفترک"
               )
 
+              // محلات رسمی مناطق ۱، ۴ و ۶ شهرداری شیراز
               private val allowedAreas = listOf(
-                  "قصرالدشت", "قصردشت", "رحمت آباد", "قدوسی شرقی", "قدوسی غربی", "قدوسی",
-                  "همت شمالی", "همت جنوبی", "همت",
-                  "فرهنگ شهر", "فرهنگشهر", "گلدشت معالی آباد", "معالی آباد", "معالی‌آباد",
-                  "چمران", "نیایش", "ساحلی", "ساحلی غربی", "ساحلی شرقی", "خبرنگار",
-                  "میرزای شرقی", "میرزای غربی", "میرزای", "دانش آموز", "زرگری",
-                  "مطهری شمالی", "مطهری جنوبی", "مطهری", "ستارخان", "رادفر", "تلخداش",
-                  "مصلی نژاد", "عفیف آباد", "بعثت", "زرهی", "پاسداران", "امیرکبیر",
-                  "باهنر شمالی", "باهنر جنوبی", "باهنر", "بلوار رحمت غربی", "بلوار رحمت",
-                  "سفیر شمالی", "سفیر جنوبی", "سفیر", "بلوار صلح", "بیست متری امام خمینی",
-                  "پوربیرک", "عدالت شمالی", "لاله", "ارتش", "سپاسی", "نادر",
-                  "انقلاب اسلامی", "انقلاب", "هنگ", "بنفشه", "بهشتی", "خلدبرین",
-                  "هفت تیر", "شوریده شیرازی", "پارامونت", "مشیر فاطمی", "مشیر",
-                  "جمهوری", "یزدان مهر", "کوهسار", "کوهستان", "ارم", "چنچنه",
-                  "جهاد سازندگی", "نارون", "میدان نمازی", "زند", "نشاط", "اردیبهشت",
-                  "معدل", "هدایت", "خلیلی", "حکیمی", "برق", "نیکان", "مشیر غربی",
-                  "ملاصدرا", "جمالی", "تاج آباد", "ولیعصر قصرالدشت", "چوگیا",
-                  "کوی دانشگاه", "ابیوردی", "باغ صفا", "آزادی", "اطلسی", "بلوار هجرت",
-                  "فروغی", "چهار راه آریا", "سمیه", "خلبانان", "پزشکان", "گلها",
-                  "دنا", "سجادیه", "کسایی", "پل معالی آباد", "منصور آباد", "کبار",
-                  "بلوار بهشت", "مهدی آباد قصرالدشت", "مهر", "قم آباد", "افسران",
-                  "بهبهانی", "شاه پریون", "صنعتگر شمالی", "صنعتگر جنوبی", "صنعتگر",
-                  "پاییز", "سراج", "زاگرس", "شهرک فرهنگیان", "طلائیه", "رشد",
-                  "توحیدی راد", "احمد آباد", "والفجر", "سبوکی", "فراز",
-                  "صفایی جنوبی", "صفایی شمالی", "صفایی", "پاسارگاد غربی", "پاسارگاد شرقی",
-                  "پاسارگاد", "فرگاز", "جهانگردی", "ادبیات", "چهل مقام", "هفت تنان",
-                  "حر", "بلوار بهشتی", "آسمان", "سرباز", "شبان", "باغ حوض", "کلاه دوز",
-                  "فلاحی", "آقایی", "حدیث", "معلم", "محلاتی",
-                  "سعدی", "حافظ", "فردوسی", "هفت تنان", "دینکان", "فرمانداری",
-                  "شهرک استقلال", "استقلال"
+                  // منطقه ۱
+                  "قصردشت", "قصرالدشت", "قدوسی شرقی", "قدوسی غربی", "قدوسی",
+                  "مهدی آباد", "تلخداش", "گودگری", "رحمت آباد", "ابیوردی",
+                  "چنچنه", "ارم", "بلوار ارم", "جمهوری", "جمهوری اسلامی",
+                  "تپه تلویزیون", "کوهسار", "خاکشناسی", "نارون",
+                  "ملاصدرا", "مشیر غربی", "مشیر فاطمی", "مشیر", "زند",
+                  "هفت تیر", "شوریده شیرازی", "پارامونت", "سعدی", "حافظ",
+                  "فردوسی", "انقلاب", "انقلاب اسلامی", "هنگ", "بنفشه",
+                  "بهشتی", "خلدبرین", "معدل", "هدایت", "خلیلی", "حکیمی",
+                  "برق", "نیکان", "جمالی", "تاج آباد", "چوگیا", "کوی دانشگاه",
+                  "باغ صفا", "آزادی", "اطلسی", "بلوار هجرت", "فروغی",
+                  "سمیه", "خلبانان", "پزشکان", "گلها", "دنا", "سجادیه",
+                  "کسایی", "کبار", "بلوار بهشت", "مهر", "قم آباد", "افسران",
+                  "بهبهانی", "شاه پریون", "چهل مقام", "هفت تنان", "حر",
+                  "آسمان", "سرباز", "شبان", "باغ حوض", "کلاه دوز",
+                  "فلاحی", "آقایی", "حدیث", "معلم", "محلاتی", "دینکان",
+                  "فرمانداری", "شهرک استقلال", "استقلال", "همت",
+                  "پاسداران", "امیرکبیر", "باهنر", "رحمت", "مطهری",
+                  "ستارخان", "رادفر", "عفیف آباد", "بعثت", "زرهی",
+                  // منطقه ۴
+                  "گلشن", "بلوار استقلال", "هوابرد", "درکی", "شهید پوربیرک",
+                  "شهید بور بیرک", "اتحاد", "قلیشویی", "عادل آباد",
+                  "سراج", "پوستچی", "مهدیه", "سیمان", "ایمان", "معلم",
+                  "صاحب الامر", "سفیر", "عدالت", "احصار", "آقایی",
+                  "قدمگاه", "اصلاح نژاد", "پاسارگاد شرقی", "پاسارگاد غربی",
+                  "پاسارگاد", "کشن", "پاییز", "بیست متری امام خمینی",
+                  "بیست متری", "امیرکبیر", "باغ حوض", "سیاحتگر",
+                  "همایون", "عشایری", "شهرک پرستو", "هدهد",
+                  // منطقه ۶
+                  "چمران", "بلوار شهید چمران", "قصردشت", "معالی آباد",
+                  "معالی‌آباد", "فرهنگشهر", "فرهنگ شهر", "نیایش",
+                  "ساحلی", "ساحلی غربی", "ساحلی شرقی", "خبرنگار",
+                  "میرزای شرقی", "میرزای غربی", "میرزای", "دانش آموز",
+                  "زرگری", "مطهری شمالی", "مطهری جنوبی", "مطهری",
+                  "پاسداران", "صنایع", "آرین", "آدینه", "حسینی الهاشمی",
+                  "شهرک جوادیه", "جوادیه", "پردیس", "منصورآباد",
+                  "منصور آباد", "سجادیه", "جماران", "دینکان",
+                  "بلوار رحمت غربی", "بلوار رحمت", "سفیر شمالی",
+                  "سفیر جنوبی", "سفیر", "بلوار صلح", "پوربیرک",
+                  "عدالت شمالی", "لاله", "ارتش", "سپاسی", "نادر",
+                  "گلدشت معالی آباد", "تاچارا", "بلوار پرستار",
+                  "کوی وحدت", "تاکستان", "رحمت آباد", "قدوسی",
+                  "چمران", "نیایش", "ساحلی"
               )
 
               private val exactAreas = setOf(
                   "حر", "ارم", "هنگ", "زند", "مهر", "دنا", "برق",
                   "رشد", "لاله", "کبار", "سراج", "فراز", "نادر", "همت",
-                  "سعدی", "حافظ", "فردوسی", "استقلال"
+                  "سعدی", "حافظ", "فردوسی", "استقلال", "گلشن", "کشن",
+                  "پاییز", "معلم", "ایمان", "عدالت", "سفیر", "اتحاد",
+                  "درکی", "زرگری", "نیایش", "چمران", "ساحلی", "خبرنگار"
               )
 
               private val brokerPriceFormatRegex =
@@ -671,11 +687,19 @@ jobs:
                       .replace("لطفاً مشاور", " ")
                       .replace("لطفا واسطه", " ")
                       .replace("لطفاً واسطه", " ")
+                      .replace("لطفا بدون واسطه", " ")
+                      .replace("لطفاً بدون واسطه", " ")
                       .replace("بدون واسطه", " ")
                       .replace("بدونواسطه", " ")
                       .replace("بدونواسط", " ")
                       .replace("با املاک همکاری نمی", " ")
                       .replace("با مشاور همکاری نمی", " ")
+                      .replace("عدم همکاری", " ")
+                      .replace("همکار محترم", " ")
+                      .replace("همکاران محترم", " ")
+                      .replace("مشاور محترم", " ")
+                      .replace("لطفا همکاری", " ")
+                      .replace("لطفاً همکاری", " ")
               }
 
               fun sanitizeNoBrokerForDetail(text: String): String {
@@ -801,19 +825,19 @@ jobs:
               fun init(context: Context) {
                   synchronized(lock) {
                       if (prefs != null) return
-                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v22", Context.MODE_PRIVATE)
+                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v23", Context.MODE_PRIVATE)
                       loadCacheLocked()
                   }
               }
 
               private fun isExpired(ad: AdItem, now: Long): Boolean {
                   val base = ad.reviewedAtMs ?: ad.addedAtMs
-                  return now - base > TimeHelper.DAY_MS
+                  return now - base > TimeHelper.RETENTION_MS
               }
 
               private fun loadCacheLocked() {
                   try {
-                      val json = prefs?.getString("cached_ads_v22", null) ?: return
+                      val json = prefs?.getString("cached_ads_v23", null) ?: return
                       val type = object : TypeToken<List<AdItem>>() {}.type
                       val list: List<AdItem> = gson.fromJson(json, type) ?: emptyList()
                       val now = System.currentTimeMillis()
@@ -844,7 +868,7 @@ jobs:
                   synchronized(lock) {
                       adsFlow.value = ads
                       try {
-                          prefs?.edit()?.putString("cached_ads_v22", gson.toJson(ads))?.apply()
+                          prefs?.edit()?.putString("cached_ads_v23", gson.toJson(ads))?.apply()
                       } catch (_: Exception) { }
                   }
               }
@@ -1067,7 +1091,7 @@ jobs:
                   )
                   val all = mutableListOf<RawPost>()
                   val seen = mutableSetOf<String>()
-                  val maxPagesPerCategory = 5
+                  val maxPagesPerCategory = 8
                   val nowMs = System.currentTimeMillis()
 
                   for ((i, pair) in categories.withIndex()) {
@@ -1112,7 +1136,7 @@ jobs:
                                           }
                                           val nextCursor = extractPaginationData(root)
                                           val hasMore = extractHasMore(root)
-                                          val stopByTime = (nowMs - oldestOnPage) > TimeHelper.DAY_MS && oldestOnPage < nowMs
+                                          val stopByTime = (nowMs - oldestOnPage) > TimeHelper.RETENTION_MS && oldestOnPage < nowMs
                                           if (nextCursor == null || hasMore == false || added == 0 || stopByTime) {
                                               stopCategory = true
                                           } else {
@@ -1150,7 +1174,6 @@ jobs:
                   val cardTextDecoded = decodeUnicodeEscapes(raw.fullText)
                   val listingText = "${raw.title} ${raw.subtitle} ${cardTextDecoded}"
 
-                  // Blocked areas first
                   if (filter.isBlockedArea(raw.subtitle) ||
                       filter.isBlockedArea(raw.title) ||
                       filter.isBlockedArea(listingText)
@@ -1158,7 +1181,7 @@ jobs:
                       return@withContext VerifyResult.Rejected
                   }
 
-                  if (TimeHelper.isDefinitelyOlderThan24h(raw.timeHintText)) {
+                  if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
                       return@withContext VerifyResult.Rejected
                   }
                   if (filter.hasBrokerKeyword(listingText)) {
@@ -1210,7 +1233,7 @@ jobs:
                               listingHasLocation || filter.isInAllowedArea(allText)
                           }
                           if (!hasLocation) return@withContext VerifyResult.Rejected
-                          val timeCheck = TimeHelper.isWithinLast24h(raw.timeHintText, null, nowMs)
+                          val timeCheck = TimeHelper.isWithinLast7Days(raw.timeHintText, null, nowMs)
                           if (!timeCheck.first) return@withContext VerifyResult.Rejected
                           return@withContext VerifyResult.Valid(
                               AdItem(
@@ -1274,7 +1297,7 @@ jobs:
                   }
                   if (!hasLocation) return@withContext VerifyResult.Rejected
 
-                  val timeResult = TimeHelper.isWithinLast24h(
+                  val timeResult = TimeHelper.isWithinLast7Days(
                       raw.timeHintText,
                       detailList.firstOrNull(),
                       nowMs
@@ -1354,7 +1377,8 @@ jobs:
                       n.contains("BUSINESS") || n.contains("AGENCY") ||
                       n.contains("BRAND") || n.contains("STORE") ||
                       n.contains("OFFICIAL") || n.contains("REALTOR") ||
-                      n.contains("CONSULTANT")
+                      n.contains("CONSULTANT") || n.contains("OWNER") ||
+                      n.contains("AGENT") || n.contains("BROKER")
               }
 
               private fun collectStringsInto(el: JsonElement, target: MutableList<String>) {
@@ -1429,7 +1453,8 @@ jobs:
 
                   listOf(
                       "contact_info", "user", "seller", "business_data", "business",
-                      "profile", "seller_info", "user_info", "contact", "agency"
+                      "profile", "seller_info", "user_info", "contact", "agency",
+                      "owner", "agent", "broker"
                   ).forEach { key ->
                       detail.obj(key)?.let { collectStringsInto(it, seller) }
                       dataRoot.obj(key)?.let { collectStringsInto(it, seller) }
@@ -1470,11 +1495,15 @@ jobs:
                       "آژانس", "بنگاه", "هلدینگ", "کد ملک", "کد فایل", "فایلینگ",
                       "مشاور شما", "راهنمای شما", "کارشناس شما", "کارشناس فروش",
                       "تیم فروش", "سال سابقه", "سابقه ی رهن", "سابقه رهن",
-                      "سابقه اجاره", "سابقه کار", "فعالیت از"
+                      "سابقه اجاره", "سابقه کار", "فعالیت از", "کارشناس رهن",
+                      "کارشناس ملکی", "کارگزار ملک", "امور ملکی",
+                      "پاسخگویی 24 ساعته", "پاسخگویی شبانه روزی",
+                      "مشاور ملکی", "مشاور رهن", "مشاور فروش",
+                      "همکار محترم", "عدم همکاری", "لطفا بدون واسطه"
                   )
                   val textKeys = setOf(
                       "title", "subtitle", "value", "text", "name",
-                      "label", "description", "caption"
+                      "label", "description", "caption", "badge_text"
                   )
 
                   fun walk(e: JsonElement) {
@@ -1680,7 +1709,7 @@ jobs:
                           AdCacheManager.adsFlow.collect { list ->
                               val now = System.currentTimeMillis()
                               val valid = list.filter {
-                                  now - (it.reviewedAtMs ?: it.addedAtMs) <= TimeHelper.DAY_MS
+                                  now - (it.reviewedAtMs ?: it.addedAtMs) <= TimeHelper.RETENTION_MS
                               }
                               val currentState = _state.value
                               if (currentState is UiState.Success) {
@@ -1762,7 +1791,7 @@ jobs:
                                   droppedArea++
                                   continue
                               }
-                              if (TimeHelper.isDefinitelyOlderThan24h(raw.timeHintText)) {
+                              if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
                                   AdCacheManager.markTokenRejected(raw.token)
                                   droppedOld++
                                   continue
@@ -1822,7 +1851,7 @@ jobs:
 
                           val now2 = System.currentTimeMillis()
                           val finalList = AdCacheManager.adsFlow.value
-                              .filter { now2 - (it.reviewedAtMs ?: it.addedAtMs) <= TimeHelper.DAY_MS }
+                              .filter { now2 - (it.reviewedAtMs ?: it.addedAtMs) <= TimeHelper.RETENTION_MS }
                           AdCacheManager.saveCache(finalList)
                           _progress.value = "خام: ${rawPosts.size} | پذیرفته: $accepted | کل: ${finalList.size}"
                           _state.value = UiState.Success(finalList, false)
@@ -1855,7 +1884,7 @@ jobs:
                                       AdCacheManager.markTokenRejected(raw.token)
                                       continue
                                   }
-                                  if (TimeHelper.isDefinitelyOlderThan24h(raw.timeHintText)) {
+                                  if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
                                       AdCacheManager.markTokenRejected(raw.token)
                                       continue
                                   }
@@ -2001,7 +2030,7 @@ jobs:
                                       AdCacheManager.markTokenRejected(raw.token)
                                       continue
                                   }
-                                  if (TimeHelper.isDefinitelyOlderThan24h(raw.timeHintText)) {
+                                  if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
                                       AdCacheManager.markTokenRejected(raw.token)
                                       continue
                                   }
