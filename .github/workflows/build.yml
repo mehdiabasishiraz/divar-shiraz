@@ -85,8 +85,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 24
-                  versionName = "24.0"
+                  versionCode = 25
+                  versionName = "25.0"
               }
 
               buildTypes {
@@ -135,7 +135,7 @@ jobs:
               <uses-permission android:name="android.permission.VIBRATE" />
               <application
                   android:allowBackup="true"
-                  android:label="اسطوره | آگهی‌های شخصی شیراز"
+                  android:label="اسطوره | رهن و اجاره شیراز"
                   android:icon="@drawable/ic_asotureh_logo"
                   android:roundIcon="@drawable/ic_asotureh_logo"
                   android:supportsRtl="true"
@@ -232,11 +232,13 @@ jobs:
           import androidx.compose.material.icons.filled.CheckCircle
           import androidx.compose.material.icons.filled.Phone
           import androidx.compose.material.icons.filled.Refresh
+          import androidx.compose.material.icons.outlined.CheckCircle
           import androidx.compose.material3.*
           import androidx.compose.runtime.*
           import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
           import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Brush
           import androidx.compose.ui.graphics.Color
           import androidx.compose.ui.layout.ContentScale
           import androidx.compose.ui.platform.LocalContext
@@ -323,8 +325,8 @@ jobs:
               return sb.toString()
           }
 
+          // ⭐ فقط یک نوع معامله: رهن و اجاره
           enum class DealType(val title: String) {
-              SALE("فروش مسکونی"),
               RENT("رهن و اجاره")
           }
 
@@ -766,7 +768,7 @@ jobs:
               val imageUrl: String?,
               val url: String,
               val fullText: String,
-              val dealType: DealType = DealType.SALE,
+              val dealType: DealType = DealType.RENT,
               val createdAtMs: Long = System.currentTimeMillis(),
               val addedAtMs: Long = System.currentTimeMillis(),
               val reviewedAtMs: Long? = null,
@@ -780,9 +782,6 @@ jobs:
 
               @GET("v8/posts-v2/web/{token}")
               suspend fun getPostDetailsV2(@Path("token") token: String): Response<JsonObject>
-
-              @GET("v8/post/{token}")
-              suspend fun getPostDetails(@Path("token") token: String): Response<JsonObject>
           }
 
           data class DetailInfo(
@@ -805,8 +804,6 @@ jobs:
 
               val adsFlow = MutableStateFlow<List<AdItem>>(emptyList())
               val newAdsCountFlow = MutableStateFlow(0)
-              val newSaleCountFlow = MutableStateFlow(0)
-              val newRentCountFlow = MutableStateFlow(0)
 
               val knownTokens = mutableSetOf<String>()
               val rejectedTokens = mutableSetOf<String>()
@@ -820,7 +817,7 @@ jobs:
               fun init(context: Context) {
                   synchronized(lock) {
                       if (prefs != null) return
-                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v24", Context.MODE_PRIVATE)
+                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v25", Context.MODE_PRIVATE)
                       loadCacheLocked()
                   }
               }
@@ -832,7 +829,7 @@ jobs:
 
               private fun loadCacheLocked() {
                   try {
-                      val json = prefs?.getString("cached_ads_v24", null) ?: return
+                      val json = prefs?.getString("cached_ads_v25", null) ?: return
                       val type = object : TypeToken<List<AdItem>>() {}.type
                       val list: List<AdItem> = gson.fromJson(json, type) ?: emptyList()
                       val now = System.currentTimeMillis()
@@ -853,17 +850,14 @@ jobs:
               }
 
               private fun refreshCountsLocked(ads: List<AdItem>) {
-                  val newOnes = ads.filter { it.isNew }
-                  newAdsCountFlow.value = newOnes.size
-                  newSaleCountFlow.value = newOnes.count { it.dealType == DealType.SALE }
-                  newRentCountFlow.value = newOnes.count { it.dealType == DealType.RENT }
+                  newAdsCountFlow.value = ads.count { it.isNew }
               }
 
               fun saveCache(ads: List<AdItem>) {
                   synchronized(lock) {
                       adsFlow.value = ads
                       try {
-                          prefs?.edit()?.putString("cached_ads_v24", gson.toJson(ads))?.apply()
+                          prefs?.edit()?.putString("cached_ads_v25", gson.toJson(ads))?.apply()
                       } catch (_: Exception) { }
                   }
               }
@@ -954,8 +948,8 @@ jobs:
               )
 
               private val okHttp: OkHttpClient = OkHttpClient.Builder()
-                  .connectTimeout(25, TimeUnit.SECONDS)
-                  .readTimeout(25, TimeUnit.SECONDS)
+                  .connectTimeout(20, TimeUnit.SECONDS)
+                  .readTimeout(20, TimeUnit.SECONDS)
                   .addInterceptor { chain ->
                       val ua = userAgents[Random.nextInt(userAgents.size)]
                       val req = chain.request().newBuilder()
@@ -990,8 +984,6 @@ jobs:
                   val dealType: DealType
               )
 
-              // ⭐ تغییر ۱: city_ids می‌تواند رشته یا عدد باشد
-              // ⭐ تغییر ۲: server_payload با sort_date اضافه شد
               private fun buildSearchBody(cat: String, cityId: String, cursor: JsonObject?): Map<String, Any> {
                   val cityValue: Any = cityId.toLongOrNull() ?: cityId
                   val body = mutableMapOf<String, Any>(
@@ -1060,28 +1052,30 @@ jobs:
                       ?: root.arr("posts_list")
               }
 
+              // ⭐ دسته‌ها: رهن و اجاره مسکونی + تجاری/اداری/مغازه
+              private val rentCategories = listOf(
+                  "residential-rent",
+                  "commercial-rent"
+              )
+
               suspend fun fetchQuickNewCandidates(
                   cityId: String = "6"
               ): List<RawPost> = withContext(Dispatchers.IO) {
-                  val categories = listOf(
-                      "buy-residential" to DealType.SALE,
-                      "residential-rent" to DealType.RENT
-                  )
                   val all = mutableListOf<RawPost>()
                   val seen = mutableSetOf<String>()
-                  for ((cat, dealType) in categories) {
+                  for (cat in rentCategories) {
                       try {
                           val body = buildSearchBody(cat, cityId, null)
                           val response = api.searchAds(body)
                           if (response.isSuccessful) {
                               response.body()?.let { root ->
-                                  val posts = parseSearchRaw(root, dealType)
+                                  val posts = parseSearchRaw(root, DealType.RENT)
                                   for (p in posts) {
                                       if (seen.add(p.token)) all.add(p)
                                   }
                               }
                           }
-                          delay(400)
+                          delay(350)
                       } catch (_: Exception) { }
                   }
                   all
@@ -1091,32 +1085,26 @@ jobs:
                   cityId: String = "6",
                   onProgress: (String) -> Unit = {}
               ): List<RawPost> = withContext(Dispatchers.IO) {
-                  val categories = listOf(
-                      "buy-residential" to DealType.SALE,
-                      "residential-rent" to DealType.RENT
-                  )
                   val all = mutableListOf<RawPost>()
                   val seen = mutableSetOf<String>()
                   val maxPagesPerCategory = 8
                   val nowMs = System.currentTimeMillis()
 
-                  for ((i, pair) in categories.withIndex()) {
-                      val cat = pair.first
-                      val dealType = pair.second
+                  for ((i, cat) in rentCategories.withIndex()) {
                       var cursor: JsonObject? = null
                       var page = 1
                       var stopCategory = false
                       var consecutiveEmptyPages = 0
 
                       while (page <= maxPagesPerCategory && !stopCategory) {
-                          onProgress("دریافت لیست (${i + 1}/${categories.size} - صفحه $page)...")
+                          onProgress("دریافت لیست (${i + 1}/${rentCategories.size} - صفحه $page)...")
                           val body = buildSearchBody(cat, cityId, cursor)
 
                           try {
                               val response = api.searchAds(body)
                               if (!response.isSuccessful) {
                                   if (response.code() == 429) {
-                                      delay(4000L)
+                                      delay(3000L)
                                       continue
                                   }
                                   stopCategory = true
@@ -1125,18 +1113,16 @@ jobs:
                                   if (root == null) {
                                       stopCategory = true
                                   } else {
-                                      val posts = parseSearchRaw(root, dealType)
+                                      val posts = parseSearchRaw(root, DealType.RENT)
                                       if (posts.isEmpty()) {
                                           consecutiveEmptyPages++
                                           if (consecutiveEmptyPages >= 2) stopCategory = true
                                       } else {
                                           consecutiveEmptyPages = 0
-                                          var added = 0
                                           var oldestOnPage = nowMs
                                           for (p in posts) {
                                               if (seen.add(p.token)) {
                                                   all.add(p)
-                                                  added++
                                               }
                                               val rel = TimeHelper.parseRelative(p.timeHintText, nowMs)
                                               if (rel != null && rel.second < oldestOnPage) {
@@ -1146,23 +1132,22 @@ jobs:
                                           val nextCursor = extractPaginationData(root)
                                           val hasMore = extractHasMore(root)
                                           val stopByTime = (nowMs - oldestOnPage) > TimeHelper.RETENTION_MS && oldestOnPage < nowMs
-                                          // ⭐ تغییر ۳: added == 0 حذف شد، به جایش ۲ صفحه خالی متوالی
                                           if (nextCursor == null || hasMore == false || stopByTime) {
                                               stopCategory = true
                                           } else {
                                               cursor = nextCursor
                                               page++
-                                              delay(500)
+                                              delay(400)
                                           }
                                       }
                                   }
                               }
                           } catch (_: Exception) {
-                              delay(1500)
+                              delay(1200)
                               stopCategory = true
                           }
                       }
-                      delay(400)
+                      delay(300)
                   }
                   onProgress("دریافت خام: ${all.size} آگهی")
                   all
@@ -1177,6 +1162,7 @@ jobs:
                       d.str("title") != null
               }
 
+              // ⭐ سبک‌تر: فقط یک درخواست جزئیات (posts-v2) و در صورت خطا HTML
               suspend fun verifyCandidate(
                   raw: RawPost,
                   nowMs: Long
@@ -1208,98 +1194,64 @@ jobs:
                       filter.isInAllowedArea(listingText)
                   }
 
-                  val detailList = mutableListOf<JsonObject>()
-                  var networkFailed = false
+                  val detail = fetchSingleWithRetry { api.getPostDetailsV2(raw.token) }
+                  val detailObj = if (detail != null && hasPostContent(detail)) detail else null
 
-                  val d1 = fetchSingleWithRetry { api.getPostDetailsV2(raw.token) }
-                  if (d1 != null && hasPostContent(d1)) detailList.add(d1) else networkFailed = true
-
-                  val d2 = fetchSingleWithRetry { api.getPostDetails(raw.token) }
-                  if (d2 != null && hasPostContent(d2)) {
-                      detailList.add(d2)
-                  } else if (d1 == null) {
-                      networkFailed = true
-                  }
-
-                  var htmlDecoded = ""
-                  if (detailList.isEmpty()) {
+                  if (detailObj == null) {
+                      // تلاش با HTML
                       val html = fetchHtmlPage(raw.token)
                       if (html != null) {
-                          htmlDecoded = decodeUnicodeEscapes(html)
-                          if (htmlDecoded.isNotBlank()) networkFailed = false
-                      }
-                  }
-
-                  if (detailList.isEmpty()) {
-                      if (!networkFailed && htmlDecoded.isNotBlank()) {
-                          if (filter.isBlockedArea(htmlDecoded)) return@withContext VerifyResult.Rejected
-                          if (filter.hasBrokerKeyword(htmlDecoded)) return@withContext VerifyResult.Rejected
-                          if (filter.hasExcludedType(htmlDecoded)) return@withContext VerifyResult.Rejected
-                          val allText = "$listingText $htmlDecoded"
-                          if (filter.isBlockedArea(allText)) return@withContext VerifyResult.Rejected
-                          val hasLocation = if (!primaryGeneric) {
-                              filter.isInAllowedArea(raw.subtitle)
-                          } else {
-                              listingHasLocation || filter.isInAllowedArea(allText)
-                          }
-                          if (!hasLocation) return@withContext VerifyResult.Rejected
-                          val timeCheck = TimeHelper.isWithinLast7Days(raw.timeHintText, null, nowMs)
-                          if (!timeCheck.first) return@withContext VerifyResult.Rejected
-                          return@withContext VerifyResult.Valid(
-                              AdItem(
-                                  token = raw.token,
-                                  title = raw.title,
-                                  subtitle = raw.subtitle,
-                                  price = raw.price,
-                                  imageUrl = raw.imageUrl,
-                                  url = "https://divar.ir/v/${raw.token}",
-                                  fullText = allText,
-                                  dealType = raw.dealType,
-                                  createdAtMs = timeCheck.second,
-                                  addedAtMs = nowMs
+                          val htmlDecoded = decodeUnicodeEscapes(html)
+                          if (htmlDecoded.isNotBlank()) {
+                              if (filter.isBlockedArea(htmlDecoded)) return@withContext VerifyResult.Rejected
+                              if (filter.hasBrokerKeyword(htmlDecoded)) return@withContext VerifyResult.Rejected
+                              if (filter.hasExcludedType(htmlDecoded)) return@withContext VerifyResult.Rejected
+                              val allText = "$listingText $htmlDecoded"
+                              if (filter.isBlockedArea(allText)) return@withContext VerifyResult.Rejected
+                              val hasLocation = if (!primaryGeneric) {
+                                  filter.isInAllowedArea(raw.subtitle)
+                              } else {
+                                  listingHasLocation || filter.isInAllowedArea(allText)
+                              }
+                              if (!hasLocation) return@withContext VerifyResult.Rejected
+                              val timeCheck = TimeHelper.isWithinLast7Days(raw.timeHintText, null, nowMs)
+                              if (!timeCheck.first) return@withContext VerifyResult.Rejected
+                              return@withContext VerifyResult.Valid(
+                                  AdItem(
+                                      token = raw.token,
+                                      title = raw.title,
+                                      subtitle = raw.subtitle,
+                                      price = raw.price,
+                                      imageUrl = raw.imageUrl,
+                                      url = "https://divar.ir/v/${raw.token}",
+                                      fullText = allText,
+                                      dealType = DealType.RENT,
+                                      createdAtMs = timeCheck.second,
+                                      addedAtMs = nowMs
+                                  )
                               )
-                          )
+                          }
                       }
-                      return@withContext if (networkFailed) VerifyResult.Retry else VerifyResult.Rejected
+                      return@withContext VerifyResult.Retry
                   }
 
-                  var isBusiness = false
-                  val descAll = mutableListOf<String>()
-                  val sellerAll = mutableListOf<String>()
-                  val attrAll = mutableListOf<String>()
-                  var detailPrice: String? = null
-
-                  for (d in detailList) {
-                      if (isBusinessOrConsultant(d)) {
-                          isBusiness = true
-                          break
-                      }
-                      val info = parseDetail(d)
-                      if (info.isBusiness) {
-                          isBusiness = true
-                          break
-                      }
-                      descAll.add(info.description)
-                      sellerAll.add(info.seller)
-                      attrAll.add(info.attributes)
-                      if (detailPrice.isNullOrBlank() && !info.priceDisplay.isNullOrBlank()) {
-                          detailPrice = info.priceDisplay
-                      }
+                  if (isBusinessOrConsultant(detailObj)) {
+                      return@withContext VerifyResult.Rejected
                   }
 
-                  if (isBusiness) return@withContext VerifyResult.Rejected
+                  val info = parseDetail(detailObj)
+                  if (info.isBusiness) return@withContext VerifyResult.Rejected
 
-                  // ⭐ تغییر ۴: sellerAll به تنهایی هم دوباره چک می‌شود
-                  val sellerOnlyText = sellerAll.joinToString(" ")
+                  val sellerOnlyText = info.seller
                   if (sellerOnlyText.isNotBlank() && filter.hasBrokerKeyword(sellerOnlyText)) {
                       return@withContext VerifyResult.Rejected
                   }
 
                   val allText = listOf(
                       listingText,
-                      descAll.joinToString(" "),
+                      info.description,
                       sellerOnlyText,
-                      attrAll.joinToString(" ")
+                      info.attributes
                   ).joinToString(" ").trim()
 
                   if (filter.isBlockedArea(allText)) return@withContext VerifyResult.Rejected
@@ -1315,13 +1267,13 @@ jobs:
 
                   val timeResult = TimeHelper.isWithinLast7Days(
                       raw.timeHintText,
-                      detailList.firstOrNull(),
+                      detailObj,
                       nowMs
                   )
                   if (!timeResult.first) return@withContext VerifyResult.Rejected
 
                   val finalPrice = when {
-                      !detailPrice.isNullOrBlank() -> detailPrice
+                      !info.priceDisplay.isNullOrBlank() -> info.priceDisplay
                       raw.price.isNotBlank() -> raw.price
                       else -> "قیمت نامشخص"
                   }
@@ -1335,7 +1287,7 @@ jobs:
                           imageUrl = raw.imageUrl,
                           url = "https://divar.ir/v/${raw.token}",
                           fullText = allText,
-                          dealType = raw.dealType,
+                          dealType = DealType.RENT,
                           createdAtMs = timeResult.second,
                           addedAtMs = nowMs
                       )
@@ -1359,8 +1311,8 @@ jobs:
               private suspend fun fetchSingleWithRetry(
                   call: suspend () -> Response<JsonObject>
               ): JsonObject? {
-                  val delays = listOf(1500L, 3000L, 5000L)
-                  for (attempt in 0..2) {
+                  val delays = listOf(1200L, 2500L)
+                  for (attempt in 0..1) {
                       try {
                           val r = call()
                           if (r.isSuccessful) {
@@ -1485,7 +1437,6 @@ jobs:
                   )
               }
 
-              // ⭐ تغییر ۵: بررسی اجباری business_data / agency / official_store در ابتدای walk
               private fun isBusinessOrConsultant(root: JsonElement): Boolean {
                   var found = false
                   val personalWhitelist = setOf(
@@ -1535,7 +1486,6 @@ jobs:
                                   sec.contains("BREADCRUMB")
                               ) return
 
-                              // ⭐ اگر این فیلدها وجود داشتند، مستقیم مشاور املاک
                               if (o.has("business_data") || o.has("agency") ||
                                   o.has("official_store") || o.has("business_badge")
                               ) {
@@ -1744,16 +1694,9 @@ jobs:
 
               private val _newTotalCount = MutableStateFlow(0)
               val newTotalCount: StateFlow<Int> = _newTotalCount.asStateFlow()
-              private val _newSaleCount = MutableStateFlow(0)
-              val newSaleCount: StateFlow<Int> = _newSaleCount.asStateFlow()
-              private val _newRentCount = MutableStateFlow(0)
-              val newRentCount: StateFlow<Int> = _newRentCount.asStateFlow()
 
-              private val _selectedDealType = MutableStateFlow(DealType.SALE)
-              val selectedDealType: StateFlow<DealType> = _selectedDealType.asStateFlow()
-
-              // ⭐ تغییر ۶: city_id از "shiraz" شروع می‌کند و اگر خطا داد به "6" برمی‌گردد
-              private var currentCityId: String = "shiraz"
+              // ⭐ شناسه ثابت شیراز (تست شده در نسخه قبلی که رهن و اجاره شیراز را می‌آورد)
+              private val SHIRAZ_CITY_ID = "6"
               private var initialized = false
               private var pollingJob: Job? = null
               private var isBusy = false
@@ -1779,22 +1722,12 @@ jobs:
                       viewModelScope.launch {
                           AdCacheManager.newAdsCountFlow.collect { _newTotalCount.value = it }
                       }
-                      viewModelScope.launch {
-                          AdCacheManager.newSaleCountFlow.collect { _newSaleCount.value = it }
-                      }
-                      viewModelScope.launch {
-                          AdCacheManager.newRentCountFlow.collect { _newRentCount.value = it }
-                      }
                       if (AdCacheManager.adsFlow.value.isNotEmpty()) {
                           _state.value = UiState.Success(AdCacheManager.adsFlow.value, false)
                       }
                       fullRefresh(silent = false)
                       startPolling()
                   }
-              }
-
-              fun selectDealType(type: DealType) {
-                  _selectedDealType.value = type
               }
 
               fun clearNewBadges() {
@@ -1827,21 +1760,12 @@ jobs:
                       } else {
                           _state.value = UiState.Success(existingAds, true)
                       }
-                      _progress.value = "در حال دریافت آگهی‌های شیراز..."
+                      _progress.value = "در حال دریافت آگهی‌های رهن و اجاره شیراز..."
 
                       try {
                           val nowMs = System.currentTimeMillis()
-                          var rawPosts = repository.fetchFullSearchRaw(currentCityId) { msg ->
+                          val rawPosts = repository.fetchFullSearchRaw(SHIRAZ_CITY_ID) { msg ->
                               _progress.value = msg
-                          }
-
-                          // ⭐ تغییر ۷: اگر "shiraz" نتیجه نداد، به "6" برگرد
-                          if (rawPosts.isEmpty() && currentCityId != "6") {
-                              _progress.value = "شهر با shiraz یافت نشد، تلاش با شناسه 6..."
-                              currentCityId = "6"
-                              rawPosts = repository.fetchFullSearchRaw(currentCityId) { msg ->
-                                  _progress.value = msg
-                              }
                           }
 
                           val toVerify = mutableListOf<DivarRepository.RawPost>()
@@ -1881,14 +1805,14 @@ jobs:
 
                           var done = 0
                           var accepted = 0
-                          val sem = Semaphore(3)
+                          val sem = Semaphore(4)
                           val batchBuffer = mutableListOf<AdItem>()
 
                           coroutineScope {
                               toVerify.map { raw ->
                                   async {
                                       sem.withPermit {
-                                          delay(280)
+                                          delay(200)
                                           val r = repository.verifyCandidate(raw, nowMs)
                                           done++
                                           _progress.value = "بررسی $done/${toVerify.size} | پذیرفته=$accepted"
@@ -1941,7 +1865,7 @@ jobs:
                   viewModelScope.launch {
                       try {
                           val nowMs = System.currentTimeMillis()
-                          val rawPosts = repository.fetchQuickNewCandidates(currentCityId)
+                          val rawPosts = repository.fetchQuickNewCandidates(SHIRAZ_CITY_ID)
                           val newCandidates = mutableListOf<DivarRepository.RawPost>()
                           val filterLocal = AdFilter()
 
@@ -1970,13 +1894,13 @@ jobs:
 
                           if (newCandidates.isEmpty()) return@launch
 
-                          val sem = Semaphore(3)
+                          val sem = Semaphore(4)
                           val validBuffer = mutableListOf<AdItem>()
                           coroutineScope {
                               newCandidates.map { raw ->
                                   async {
                                       sem.withPermit {
-                                          delay(280)
+                                          delay(200)
                                           val r = repository.verifyCandidate(raw, nowMs)
                                           when (r) {
                                               is VerifyResult.Valid -> {
@@ -2056,8 +1980,8 @@ jobs:
                       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                   )
                   return NotificationCompat.Builder(this, CHANNEL_ID)
-                      .setContentTitle("اسطوره | پایش آگهی‌های شخصی")
-                      .setContentText("در حال جستجوی آگهی‌های شخصی جدید شیراز...")
+                      .setContentTitle("اسطوره | پایش رهن و اجاره شیراز")
+                      .setContentText("در حال جستجوی آگهی‌های شخصی جدید...")
                       .setSmallIcon(android.R.drawable.ic_menu_search)
                       .setContentIntent(pi)
                       .setOngoing(true)
@@ -2069,9 +1993,8 @@ jobs:
                       this, 1, Intent(this, MainActivity::class.java),
                       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                   )
-                  val label = if (ad.dealType == DealType.SALE) "فروش" else "رهن/اجاره"
                   val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-                      .setContentTitle("آگهی شخصی جدید ($label)")
+                      .setContentTitle("آگهی شخصی جدید (رهن و اجاره)")
                       .setContentText("${ad.title} • ${ad.price}")
                       .setSmallIcon(android.R.drawable.ic_dialog_info)
                       .setAutoCancel(true)
@@ -2088,7 +2011,7 @@ jobs:
                       while (isActive) {
                           try {
                               val nowMs = System.currentTimeMillis()
-                              val rawPosts = repository.fetchQuickNewCandidates("shiraz")
+                              val rawPosts = repository.fetchQuickNewCandidates("6")
                               val filterLocal = AdFilter()
                               val candidates = mutableListOf<DivarRepository.RawPost>()
                               for (raw in rawPosts) {
@@ -2114,7 +2037,7 @@ jobs:
                               }
                               val validBuffer = mutableListOf<AdItem>()
                               for (raw in candidates) {
-                                  delay(280)
+                                  delay(200)
                                   val r = repository.verifyCandidate(raw, nowMs)
                                   when (r) {
                                       is VerifyResult.Valid -> validBuffer.add(r.ad)
@@ -2137,7 +2060,9 @@ jobs:
 
           private val LightColors = lightColorScheme(
               primary = Color(0xFFB71C1C),
-              secondary = Color(0xFF5D4037)
+              secondary = Color(0xFF5D4037),
+              surface = Color(0xFFFAFAFA),
+              background = Color(0xFFF5F5F5)
           )
           private val DarkColors = darkColorScheme(
               primary = Color(0xFFEF5350),
@@ -2155,38 +2080,39 @@ jobs:
           @Composable
           private fun BrandHeader() {
               val ctx = LocalContext.current
-              Surface(
-                  color = Color(0xFF7F0000),
-                  shadowElevation = 4.dp,
-                  modifier = Modifier.fillMaxWidth()
+              Box(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .background(
+                          Brush.verticalGradient(
+                              colors = listOf(Color(0xFF7F0000), Color(0xFF9E0000))
+                          )
+                      )
+                      .padding(horizontal = 14.dp, vertical = 10.dp)
               ) {
-                  Column(
-                      modifier = Modifier
-                          .fillMaxWidth()
-                          .padding(horizontal = 12.dp, vertical = 8.dp)
-                  ) {
+                  Column(Modifier.fillMaxWidth()) {
                       Row(verticalAlignment = Alignment.CenterVertically) {
                           Image(
                               painter = painterResource(id = R.drawable.ic_asotureh_logo),
                               contentDescription = "لوگوی اسطوره",
-                              modifier = Modifier.size(44.dp)
+                              modifier = Modifier.size(42.dp)
                           )
                           Spacer(Modifier.width(10.dp))
                           Column(Modifier.weight(1f)) {
                               Text(
-                                  text = "بانک اطلاعات املاک اسطوره",
+                                  text = "بانک اطلاعات اسطوره",
                                   color = Color(0xFFFFD54F),
                                   fontWeight = FontWeight.Bold,
                                   fontSize = 15.sp
                               )
                               Text(
-                                  text = "آگهی‌های شخصی شیراز | پایش خودکار",
-                                  color = Color.White,
+                                  text = "رهن و اجاره شیراز | پایش هوشمند",
+                                  color = Color.White.copy(alpha = 0.9f),
                                   fontSize = 11.sp
                               )
                           }
                       }
-                      Spacer(Modifier.height(6.dp))
+                      Spacer(Modifier.height(8.dp))
                       Row(
                           modifier = Modifier.fillMaxWidth(),
                           horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2195,15 +2121,15 @@ jobs:
                               verticalAlignment = Alignment.CenterVertically,
                               modifier = Modifier
                                   .weight(1f)
-                                  .clip(RoundedCornerShape(8.dp))
+                                  .clip(RoundedCornerShape(10.dp))
                                   .background(Color(0x33FFFFFF))
                                   .clickable {
                                       ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171163827")))
                                   }
-                                  .padding(horizontal = 8.dp, vertical = 5.dp)
+                                  .padding(horizontal = 8.dp, vertical = 6.dp)
                           ) {
                               Icon(Icons.Default.Phone, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
-                              Spacer(Modifier.width(4.dp))
+                              Spacer(Modifier.width(5.dp))
                               Text(
                                   text = "09171163827 عباسی",
                                   color = Color.White,
@@ -2215,15 +2141,15 @@ jobs:
                               verticalAlignment = Alignment.CenterVertically,
                               modifier = Modifier
                                   .weight(1f)
-                                  .clip(RoundedCornerShape(8.dp))
+                                  .clip(RoundedCornerShape(10.dp))
                                   .background(Color(0x33FFFFFF))
                                   .clickable {
                                       ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171047811")))
                                   }
-                                  .padding(horizontal = 8.dp, vertical = 5.dp)
+                                  .padding(horizontal = 8.dp, vertical = 6.dp)
                           ) {
                               Icon(Icons.Default.Phone, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
-                              Spacer(Modifier.width(4.dp))
+                              Spacer(Modifier.width(5.dp))
                               Text(
                                   text = "09171047811 جمالی",
                                   color = Color.White,
@@ -2245,142 +2171,112 @@ jobs:
               val state by viewModel.state.collectAsState()
               val progress by viewModel.progress.collectAsState()
               val newTotal by viewModel.newTotalCount.collectAsState()
-              val newSale by viewModel.newSaleCount.collectAsState()
-              val newRent by viewModel.newRentCount.collectAsState()
-              val selectedDeal by viewModel.selectedDealType.collectAsState()
               val listState = rememberLazyListState()
 
-              Column(Modifier.fillMaxSize()) {
-                  BrandHeader()
-
-                  TopAppBar(
-                      title = {
-                          val total = (state as? UiState.Success)?.ads?.size ?: 0
-                          Text(
-                              text = "آگهی‌های شخصی ($total)",
-                              fontSize = 15.sp,
-                              fontWeight = FontWeight.Bold
-                          )
-                      },
-                      actions = {
-                          if (newTotal > 0) {
-                              Surface(
-                                  color = Color(0xFFD32F2F),
-                                  shape = RoundedCornerShape(12.dp),
-                                  modifier = Modifier
-                                      .padding(end = 6.dp)
-                                      .clickable {
-                                          viewModel.clearNewBadges()
-                                          viewModel.refresh()
-                                      }
-                              ) {
-                                  Text(
-                                      text = "$newTotal جدید",
-                                      color = Color.White,
-                                      fontSize = 11.sp,
-                                      fontWeight = FontWeight.Bold,
-                                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                  )
-                              }
-                          }
-                          IconButton(onClick = { viewModel.refresh() }) {
-                              Icon(Icons.Default.Refresh, contentDescription = "بروزرسانی")
-                          }
-                      },
-                      colors = TopAppBarDefaults.topAppBarColors(
-                          containerColor = MaterialTheme.colorScheme.surface
-                      )
-                  )
-
-                  DealTypeTabs(
-                      state = state,
-                      selected = selectedDeal,
-                      newSale = newSale,
-                      newRent = newRent,
-                      onSelect = viewModel::selectDealType
-                  )
-
-                  val currentSuccess = state as? UiState.Success
-                  if (currentSuccess != null && currentSuccess.isRefreshing) {
-                      Surface(color = Color(0xFFFFF8E1), modifier = Modifier.fillMaxWidth()) {
-                          Row(
-                              verticalAlignment = Alignment.CenterVertically,
-                              modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                          ) {
-                              CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                              Spacer(Modifier.width(8.dp))
-                              Text(text = progress, fontSize = 11.sp, color = Color(0xFF5D4037))
-                          }
-                      }
-                  }
-
-                  Box(Modifier.weight(1f).fillMaxWidth()) {
-                      when (val s = state) {
-                          is UiState.Loading -> LoadingBox(progress)
-                          is UiState.Error -> ErrorBox(s.message, viewModel::refresh)
-                          is UiState.Success -> {
-                              val filtered = s.ads.filter { it.dealType == selectedDeal }
-                              AdList(filtered, listState, viewModel::toggleReviewed)
-                          }
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          private fun DealTypeTabs(
-              state: UiState,
-              selected: DealType,
-              newSale: Int,
-              newRent: Int,
-              onSelect: (DealType) -> Unit
-          ) {
-              val ads = (state as? UiState.Success)?.ads ?: emptyList()
-              Row(
-                  modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(horizontal = 8.dp, vertical = 4.dp),
-                  horizontalArrangement = Arrangement.spacedBy(6.dp)
-              ) {
-                  DealType.values().forEach { type ->
-                      val count = ads.count { it.dealType == type }
-                      val newBadge = if (type == DealType.SALE) newSale else newRent
-                      val isSel = type == selected
-                      val bg = if (isSel) MaterialTheme.colorScheme.primary else Color(0xFFEEEEEE)
-                      val fg = if (isSel) Color.White else Color(0xFF424242)
-                      Box(modifier = Modifier.weight(1f)) {
+              Scaffold(
+                  topBar = {
+                      Column {
+                          BrandHeader()
                           Surface(
-                              color = bg,
-                              shape = RoundedCornerShape(10.dp),
-                              modifier = Modifier
-                                  .fillMaxWidth()
-                                  .clickable { onSelect(type) }
+                              color = MaterialTheme.colorScheme.surface,
+                              shadowElevation = 2.dp,
+                              modifier = Modifier.fillMaxWidth()
                           ) {
-                              Text(
-                                  text = "${type.title} ($count)",
-                                  color = fg,
-                                  fontSize = 12.sp,
-                                  fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                  modifier = Modifier.padding(vertical = 7.dp),
-                                  textAlign = TextAlign.Center
-                              )
-                          }
-                          if (newBadge > 0) {
-                              Surface(
-                                  color = Color(0xFFD32F2F),
-                                  shape = RoundedCornerShape(10.dp),
+                              Row(
+                                  verticalAlignment = Alignment.CenterVertically,
                                   modifier = Modifier
-                                      .align(Alignment.TopEnd)
-                                      .offset(x = 4.dp, y = (-4).dp)
+                                      .fillMaxWidth()
+                                      .padding(horizontal = 14.dp, vertical = 8.dp)
                               ) {
+                                  Column(Modifier.weight(1f)) {
+                                      val total = (state as? UiState.Success)?.ads?.size ?: 0
+                                      Text(
+                                          text = "رهن و اجاره شیراز",
+                                          fontWeight = FontWeight.Bold,
+                                          fontSize = 15.sp
+                                      )
+                                      Text(
+                                          text = "$total آگهی شخصی",
+                                          fontSize = 11.sp,
+                                          color = Color.Gray
+                                      )
+                                  }
+                                  if (newTotal > 0) {
+                                      Surface(
+                                          color = Color(0xFFD32F2F),
+                                          shape = RoundedCornerShape(20.dp),
+                                          modifier = Modifier.clickable {
+                                              viewModel.clearNewBadges()
+                                              viewModel.refresh()
+                                          }
+                                      ) {
+                                          Text(
+                                              text = "$newTotal جدید",
+                                              color = Color.White,
+                                              fontSize = 11.sp,
+                                              fontWeight = FontWeight.Bold,
+                                              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                          )
+                                      }
+                                      Spacer(Modifier.width(8.dp))
+                                  }
+                                  Surface(
+                                      shape = RoundedCornerShape(20.dp),
+                                      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                                      modifier = Modifier.clickable { viewModel.refresh() }
+                                  ) {
+                                      Icon(
+                                          Icons.Default.Refresh,
+                                          contentDescription = "بروزرسانی",
+                                          tint = MaterialTheme.colorScheme.primary,
+                                          modifier = Modifier
+                                              .padding(8.dp)
+                                              .size(20.dp)
+                                      )
+                                  }
+                              }
+                          }
+                      }
+                  },
+                  containerColor = MaterialTheme.colorScheme.background
+              ) { innerPadding ->
+                  Column(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .padding(innerPadding)
+                  ) {
+                      val currentSuccess = state as? UiState.Success
+                      if (currentSuccess != null && currentSuccess.isRefreshing) {
+                          Surface(
+                              color = Color(0xFFFFF8E1),
+                              modifier = Modifier.fillMaxWidth()
+                          ) {
+                              Row(
+                                  verticalAlignment = Alignment.CenterVertically,
+                                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                              ) {
+                                  CircularProgressIndicator(
+                                      modifier = Modifier.size(14.dp),
+                                      strokeWidth = 2.dp,
+                                      color = Color(0xFF7F0000)
+                                  )
+                                  Spacer(Modifier.width(8.dp))
                                   Text(
-                                      text = newBadge.toString(),
-                                      color = Color.White,
-                                      fontSize = 10.sp,
-                                      fontWeight = FontWeight.Bold,
-                                      modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                      text = progress,
+                                      fontSize = 11.sp,
+                                      color = Color(0xFF5D4037),
+                                      maxLines = 1,
+                                      overflow = TextOverflow.Ellipsis
                                   )
                               }
+                          }
+                      }
+
+                      Box(Modifier.weight(1f).fillMaxWidth()) {
+                          when (val s = state) {
+                              is UiState.Loading -> LoadingBox(progress)
+                              is UiState.Error -> ErrorBox(s.message, viewModel::refresh)
+                              is UiState.Success -> AdList(s.ads, listState, viewModel::toggleReviewed)
                           }
                       }
                   }
@@ -2391,8 +2287,8 @@ jobs:
           private fun LoadingBox(progress: String) {
               Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                      CircularProgressIndicator()
-                      Spacer(Modifier.height(10.dp))
+                      CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                      Spacer(Modifier.height(12.dp))
                       Text(progress, fontSize = 13.sp, textAlign = TextAlign.Center)
                   }
               }
@@ -2404,9 +2300,9 @@ jobs:
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
                       Text("خطا در دریافت اطلاعات", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                       Spacer(Modifier.height(6.dp))
-                      Text(message, color = Color.Red, fontSize = 13.sp)
-                      Spacer(Modifier.height(12.dp))
-                      Button(onClick = onRetry) { Text("تلاش مجدد") }
+                      Text(message, color = Color.Red, fontSize = 13.sp, textAlign = TextAlign.Center)
+                      Spacer(Modifier.height(14.dp))
+                      Button(onClick = onRetry, shape = RoundedCornerShape(10.dp)) { Text("تلاش مجدد") }
                   }
               }
           }
@@ -2427,14 +2323,29 @@ jobs:
                   )
               }
               if (sorted.isEmpty()) {
-                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                      Text("آگهی شخصی در این دسته یافت نشد", color = Color.Gray, fontSize = 13.sp)
+                  Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                          Text("🔍", fontSize = 42.sp)
+                          Spacer(Modifier.height(8.dp))
+                          Text(
+                              "هنوز آگهی شخصی رهن و اجاره یافت نشد",
+                              color = Color.Gray,
+                              fontSize = 14.sp,
+                              fontWeight = FontWeight.Medium
+                          )
+                          Spacer(Modifier.height(4.dp))
+                          Text(
+                              "دکمه بروزرسانی را بزنید",
+                              color = Color.Gray,
+                              fontSize = 12.sp
+                          )
+                      }
                   }
               } else {
                   LazyColumn(
                       state = listState,
-                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                      verticalArrangement = Arrangement.spacedBy(6.dp)
+                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                      verticalArrangement = Arrangement.spacedBy(8.dp)
                   ) {
                       items(sorted, key = { it.token }) { ad ->
                           AdCard(ad, onToggleReviewed)
@@ -2447,22 +2358,22 @@ jobs:
           private fun AdCard(ad: AdItem, onToggleReviewed: (AdItem) -> Unit) {
               val ctx = LocalContext.current
               val cardColor = when {
-                  ad.isReviewed -> Color(0xFFE8F5E9)
-                  ad.isNew -> Color(0xFFFFF3E0)
+                  ad.isReviewed -> Color(0xFFF1F8E9)
+                  ad.isNew -> Color(0xFFFFF8E1)
                   else -> MaterialTheme.colorScheme.surface
               }
-              Card(
+              Surface(
                   modifier = Modifier
                       .fillMaxWidth()
                       .clickable {
                           ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ad.url)))
                       },
-                  shape = RoundedCornerShape(10.dp),
-                  colors = CardDefaults.cardColors(containerColor = cardColor),
-                  elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                  shape = RoundedCornerShape(14.dp),
+                  color = cardColor,
+                  shadowElevation = 2.dp
               ) {
                   Row(
-                      modifier = Modifier.padding(8.dp),
+                      modifier = Modifier.padding(10.dp),
                       verticalAlignment = Alignment.CenterVertically
                   ) {
                       if (!ad.imageUrl.isNullOrBlank()) {
@@ -2471,11 +2382,11 @@ jobs:
                               contentDescription = null,
                               contentScale = ContentScale.Crop,
                               modifier = Modifier
-                                  .size(74.dp)
-                                  .clip(RoundedCornerShape(7.dp))
+                                  .size(82.dp)
+                                  .clip(RoundedCornerShape(10.dp))
                                   .background(Color(0xFFEEEEEE))
                           )
-                          Spacer(Modifier.width(8.dp))
+                          Spacer(Modifier.width(10.dp))
                       }
                       Column(Modifier.weight(1f)) {
                           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2484,66 +2395,88 @@ jobs:
                                       Icons.Default.CheckCircle,
                                       contentDescription = "بررسی شده",
                                       tint = Color(0xFF2E7D32),
-                                      modifier = Modifier.size(15.dp)
+                                      modifier = Modifier.size(16.dp)
                                   )
-                                  Spacer(Modifier.width(3.dp))
+                                  Spacer(Modifier.width(4.dp))
                               }
                               if (ad.isNew && !ad.isReviewed) {
                                   Surface(
                                       color = Color(0xFFD32F2F),
-                                      shape = RoundedCornerShape(4.dp),
-                                      modifier = Modifier.padding(end = 4.dp)
+                                      shape = RoundedCornerShape(6.dp),
+                                      modifier = Modifier.padding(end = 5.dp)
                                   ) {
                                       Text(
                                           "جدید",
                                           color = Color.White,
                                           fontSize = 9.sp,
-                                          modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                          fontWeight = FontWeight.Bold,
+                                          modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                       )
                                   }
                               }
                               Text(
                                   ad.title,
                                   fontWeight = FontWeight.Bold,
-                                  fontSize = 12.5.sp,
+                                  fontSize = 13.sp,
                                   maxLines = 2,
                                   overflow = TextOverflow.Ellipsis,
                                   modifier = Modifier.weight(1f)
                               )
                           }
                           if (ad.subtitle.isNotBlank()) {
-                              Spacer(Modifier.height(2.dp))
+                              Spacer(Modifier.height(3.dp))
                               Text(
                                   ad.subtitle,
-                                  fontSize = 10.5.sp,
+                                  fontSize = 11.sp,
                                   color = Color.DarkGray,
                                   maxLines = 1,
                                   overflow = TextOverflow.Ellipsis
                               )
                           }
-                          Spacer(Modifier.height(3.dp))
+                          Spacer(Modifier.height(6.dp))
                           Row(
                               verticalAlignment = Alignment.CenterVertically,
                               modifier = Modifier.fillMaxWidth()
                           ) {
-                              Text(
-                                  ad.price,
-                                  color = MaterialTheme.colorScheme.primary,
-                                  fontWeight = FontWeight.SemiBold,
-                                  fontSize = 11.5.sp,
-                                  modifier = Modifier.weight(1f),
-                                  maxLines = 1,
-                                  overflow = TextOverflow.Ellipsis
-                              )
-                              TextButton(
-                                  onClick = { onToggleReviewed(ad) },
-                                  contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                  modifier = Modifier.height(26.dp)
+                              Surface(
+                                  shape = RoundedCornerShape(6.dp),
+                                  color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
                               ) {
                                   Text(
-                                      if (ad.isReviewed) "بررسی شد ✓" else "بررسی شد",
-                                      fontSize = 10.sp
+                                      ad.price,
+                                      color = MaterialTheme.colorScheme.primary,
+                                      fontWeight = FontWeight.SemiBold,
+                                      fontSize = 11.5.sp,
+                                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                      maxLines = 1,
+                                      overflow = TextOverflow.Ellipsis
                                   )
+                              }
+                              Spacer(Modifier.weight(1f))
+                              Surface(
+                                  shape = RoundedCornerShape(6.dp),
+                                  color = if (ad.isReviewed) Color(0xFF2E7D32).copy(alpha = 0.1f)
+                                  else MaterialTheme.colorScheme.primary.copy(alpha = 0.06f),
+                                  modifier = Modifier.clickable { onToggleReviewed(ad) }
+                              ) {
+                                  Row(
+                                      verticalAlignment = Alignment.CenterVertically,
+                                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                  ) {
+                                      Icon(
+                                          if (ad.isReviewed) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+                                          contentDescription = null,
+                                          tint = if (ad.isReviewed) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                                          modifier = Modifier.size(13.dp)
+                                      )
+                                      Spacer(Modifier.width(3.dp))
+                                      Text(
+                                          if (ad.isReviewed) "بررسی شد" else "بررسی",
+                                          fontSize = 10.sp,
+                                          color = if (ad.isReviewed) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                                          fontWeight = FontWeight.Medium
+                                      )
+                                  }
                               }
                           }
                       }
