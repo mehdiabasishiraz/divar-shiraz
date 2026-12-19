@@ -85,8 +85,8 @@ jobs:
                   applicationId = "com.example.divarfilter"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 23
-                  versionName = "23.0"
+                  versionCode = 24
+                  versionName = "24.0"
               }
 
               buildTypes {
@@ -604,9 +604,7 @@ jobs:
                   "کفترک"
               )
 
-              // محلات رسمی مناطق ۱، ۴ و ۶ شهرداری شیراز
               private val allowedAreas = listOf(
-                  // منطقه ۱
                   "قصردشت", "قصرالدشت", "قدوسی شرقی", "قدوسی غربی", "قدوسی",
                   "مهدی آباد", "تلخداش", "گودگری", "رحمت آباد", "ابیوردی",
                   "چنچنه", "ارم", "بلوار ارم", "جمهوری", "جمهوری اسلامی",
@@ -625,30 +623,27 @@ jobs:
                   "فرمانداری", "شهرک استقلال", "استقلال", "همت",
                   "پاسداران", "امیرکبیر", "باهنر", "رحمت", "مطهری",
                   "ستارخان", "رادفر", "عفیف آباد", "بعثت", "زرهی",
-                  // منطقه ۴
                   "گلشن", "بلوار استقلال", "هوابرد", "درکی", "شهید پوربیرک",
                   "شهید بور بیرک", "اتحاد", "قلیشویی", "عادل آباد",
-                  "سراج", "پوستچی", "مهدیه", "سیمان", "ایمان", "معلم",
-                  "صاحب الامر", "سفیر", "عدالت", "احصار", "آقایی",
+                  "سراج", "پوستچی", "مهدیه", "سیمان", "ایمان",
+                  "صاحب الامر", "سفیر", "عدالت", "احصار",
                   "قدمگاه", "اصلاح نژاد", "پاسارگاد شرقی", "پاسارگاد غربی",
                   "پاسارگاد", "کشن", "پاییز", "بیست متری امام خمینی",
-                  "بیست متری", "امیرکبیر", "باغ حوض", "سیاحتگر",
+                  "بیست متری", "باغ حوض", "سیاحتگر",
                   "همایون", "عشایری", "شهرک پرستو", "هدهد",
-                  // منطقه ۶
-                  "چمران", "بلوار شهید چمران", "قصردشت", "معالی آباد",
+                  "چمران", "بلوار شهید چمران", "معالی آباد",
                   "معالی‌آباد", "فرهنگشهر", "فرهنگ شهر", "نیایش",
                   "ساحلی", "ساحلی غربی", "ساحلی شرقی", "خبرنگار",
                   "میرزای شرقی", "میرزای غربی", "میرزای", "دانش آموز",
-                  "زرگری", "مطهری شمالی", "مطهری جنوبی", "مطهری",
-                  "پاسداران", "صنایع", "آرین", "آدینه", "حسینی الهاشمی",
+                  "زرگری", "مطهری شمالی", "مطهری جنوبی",
+                  "صنایع", "آرین", "آدینه", "حسینی الهاشمی",
                   "شهرک جوادیه", "جوادیه", "پردیس", "منصورآباد",
-                  "منصور آباد", "سجادیه", "جماران", "دینکان",
+                  "منصور آباد", "جماران",
                   "بلوار رحمت غربی", "بلوار رحمت", "سفیر شمالی",
-                  "سفیر جنوبی", "سفیر", "بلوار صلح", "پوربیرک",
+                  "سفیر جنوبی", "بلوار صلح", "پوربیرک",
                   "عدالت شمالی", "لاله", "ارتش", "سپاسی", "نادر",
                   "گلدشت معالی آباد", "تاچارا", "بلوار پرستار",
-                  "کوی وحدت", "تاکستان", "رحمت آباد", "قدوسی",
-                  "چمران", "نیایش", "ساحلی"
+                  "کوی وحدت", "تاکستان"
               )
 
               private val exactAreas = setOf(
@@ -825,7 +820,7 @@ jobs:
               fun init(context: Context) {
                   synchronized(lock) {
                       if (prefs != null) return
-                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v23", Context.MODE_PRIVATE)
+                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v24", Context.MODE_PRIVATE)
                       loadCacheLocked()
                   }
               }
@@ -837,7 +832,7 @@ jobs:
 
               private fun loadCacheLocked() {
                   try {
-                      val json = prefs?.getString("cached_ads_v23", null) ?: return
+                      val json = prefs?.getString("cached_ads_v24", null) ?: return
                       val type = object : TypeToken<List<AdItem>>() {}.type
                       val list: List<AdItem> = gson.fromJson(json, type) ?: emptyList()
                       val now = System.currentTimeMillis()
@@ -868,7 +863,7 @@ jobs:
                   synchronized(lock) {
                       adsFlow.value = ads
                       try {
-                          prefs?.edit()?.putString("cached_ads_v23", gson.toJson(ads))?.apply()
+                          prefs?.edit()?.putString("cached_ads_v24", gson.toJson(ads))?.apply()
                       } catch (_: Exception) { }
                   }
               }
@@ -995,15 +990,26 @@ jobs:
                   val dealType: DealType
               )
 
+              // ⭐ تغییر ۱: city_ids می‌تواند رشته یا عدد باشد
+              // ⭐ تغییر ۲: server_payload با sort_date اضافه شد
               private fun buildSearchBody(cat: String, cityId: String, cursor: JsonObject?): Map<String, Any> {
+                  val cityValue: Any = cityId.toLongOrNull() ?: cityId
                   val body = mutableMapOf<String, Any>(
-                      "city_ids" to listOf(cityId),
+                      "city_ids" to listOf(cityValue),
                       "source_view" to "SEARCH",
                       "disable_recommendation" to false,
                       "search_data" to mapOf(
                           "form_data" to mapOf(
                               "data" to mapOf(
                                   "category" to mapOf("str" to mapOf("value" to cat))
+                              )
+                          ),
+                          "server_payload" to mapOf(
+                              "@type" to "type.googleapis.com/widgets.SearchData.ServerPayload",
+                              "additional_form_data" to mapOf(
+                                  "data" to mapOf(
+                                      "sort" to mapOf("str" to mapOf("value" to "sort_date"))
+                                  )
                               )
                           )
                       )
@@ -1100,6 +1106,7 @@ jobs:
                       var cursor: JsonObject? = null
                       var page = 1
                       var stopCategory = false
+                      var consecutiveEmptyPages = 0
 
                       while (page <= maxPagesPerCategory && !stopCategory) {
                           onProgress("دریافت لیست (${i + 1}/${categories.size} - صفحه $page)...")
@@ -1120,8 +1127,10 @@ jobs:
                                   } else {
                                       val posts = parseSearchRaw(root, dealType)
                                       if (posts.isEmpty()) {
-                                          stopCategory = true
+                                          consecutiveEmptyPages++
+                                          if (consecutiveEmptyPages >= 2) stopCategory = true
                                       } else {
+                                          consecutiveEmptyPages = 0
                                           var added = 0
                                           var oldestOnPage = nowMs
                                           for (p in posts) {
@@ -1137,7 +1146,8 @@ jobs:
                                           val nextCursor = extractPaginationData(root)
                                           val hasMore = extractHasMore(root)
                                           val stopByTime = (nowMs - oldestOnPage) > TimeHelper.RETENTION_MS && oldestOnPage < nowMs
-                                          if (nextCursor == null || hasMore == false || added == 0 || stopByTime) {
+                                          // ⭐ تغییر ۳: added == 0 حذف شد، به جایش ۲ صفحه خالی متوالی
+                                          if (nextCursor == null || hasMore == false || stopByTime) {
                                               stopCategory = true
                                           } else {
                                               cursor = nextCursor
@@ -1279,10 +1289,16 @@ jobs:
 
                   if (isBusiness) return@withContext VerifyResult.Rejected
 
+                  // ⭐ تغییر ۴: sellerAll به تنهایی هم دوباره چک می‌شود
+                  val sellerOnlyText = sellerAll.joinToString(" ")
+                  if (sellerOnlyText.isNotBlank() && filter.hasBrokerKeyword(sellerOnlyText)) {
+                      return@withContext VerifyResult.Rejected
+                  }
+
                   val allText = listOf(
                       listingText,
                       descAll.joinToString(" "),
-                      sellerAll.joinToString(" "),
+                      sellerOnlyText,
                       attrAll.joinToString(" ")
                   ).joinToString(" ").trim()
 
@@ -1469,6 +1485,7 @@ jobs:
                   )
               }
 
+              // ⭐ تغییر ۵: بررسی اجباری business_data / agency / official_store در ابتدای walk
               private fun isBusinessOrConsultant(root: JsonElement): Boolean {
                   var found = false
                   val personalWhitelist = setOf(
@@ -1517,6 +1534,45 @@ jobs:
                                   sec.contains("RELATED") || sec.contains("SEO") ||
                                   sec.contains("BREADCRUMB")
                               ) return
+
+                              // ⭐ اگر این فیلدها وجود داشتند، مستقیم مشاور املاک
+                              if (o.has("business_data") || o.has("agency") ||
+                                  o.has("official_store") || o.has("business_badge")
+                              ) {
+                                  val bd = o.get("business_data")
+                                  if (bd != null && !bd.isJsonNull) {
+                                      if (bd.isJsonObject && bd.asJsonObject.size() > 0) {
+                                          found = true
+                                          return
+                                      }
+                                      if (bd.isJsonPrimitive && bd.asJsonPrimitive.isBoolean && bd.asBoolean) {
+                                          found = true
+                                          return
+                                      }
+                                  }
+                                  val ag = o.get("agency")
+                                  if (ag != null && !ag.isJsonNull) {
+                                      if (ag.isJsonObject && ag.asJsonObject.size() > 0) {
+                                          found = true
+                                          return
+                                      }
+                                      if (ag.isJsonPrimitive && ag.asJsonPrimitive.isBoolean && ag.asBoolean) {
+                                          found = true
+                                          return
+                                      }
+                                  }
+                                  val os = o.get("official_store")
+                                  if (os != null && !os.isJsonNull) {
+                                      if (os.isJsonPrimitive && os.asJsonPrimitive.isBoolean && os.asBoolean) {
+                                          found = true
+                                          return
+                                      }
+                                      if (os.isJsonObject && os.asJsonObject.size() > 0) {
+                                          found = true
+                                          return
+                                      }
+                                  }
+                              }
 
                               o.entrySet().forEach { (k, v) ->
                                   val lk = k.lowercase()
@@ -1696,7 +1752,8 @@ jobs:
               private val _selectedDealType = MutableStateFlow(DealType.SALE)
               val selectedDealType: StateFlow<DealType> = _selectedDealType.asStateFlow()
 
-              private val SHIRAZ_CITY_ID = "6"
+              // ⭐ تغییر ۶: city_id از "shiraz" شروع می‌کند و اگر خطا داد به "6" برمی‌گردد
+              private var currentCityId: String = "shiraz"
               private var initialized = false
               private var pollingJob: Job? = null
               private var isBusy = false
@@ -1771,10 +1828,20 @@ jobs:
                           _state.value = UiState.Success(existingAds, true)
                       }
                       _progress.value = "در حال دریافت آگهی‌های شیراز..."
+
                       try {
                           val nowMs = System.currentTimeMillis()
-                          val rawPosts = repository.fetchFullSearchRaw(SHIRAZ_CITY_ID) { msg ->
+                          var rawPosts = repository.fetchFullSearchRaw(currentCityId) { msg ->
                               _progress.value = msg
+                          }
+
+                          // ⭐ تغییر ۷: اگر "shiraz" نتیجه نداد، به "6" برگرد
+                          if (rawPosts.isEmpty() && currentCityId != "6") {
+                              _progress.value = "شهر با shiraz یافت نشد، تلاش با شناسه 6..."
+                              currentCityId = "6"
+                              rawPosts = repository.fetchFullSearchRaw(currentCityId) { msg ->
+                                  _progress.value = msg
+                              }
                           }
 
                           val toVerify = mutableListOf<DivarRepository.RawPost>()
@@ -1874,7 +1941,7 @@ jobs:
                   viewModelScope.launch {
                       try {
                           val nowMs = System.currentTimeMillis()
-                          val rawPosts = repository.fetchQuickNewCandidates(SHIRAZ_CITY_ID)
+                          val rawPosts = repository.fetchQuickNewCandidates(currentCityId)
                           val newCandidates = mutableListOf<DivarRepository.RawPost>()
                           val filterLocal = AdFilter()
 
@@ -2021,7 +2088,7 @@ jobs:
                       while (isActive) {
                           try {
                               val nowMs = System.currentTimeMillis()
-                              val rawPosts = repository.fetchQuickNewCandidates("6")
+                              val rawPosts = repository.fetchQuickNewCandidates("shiraz")
                               val filterLocal = AdFilter()
                               val candidates = mutableListOf<DivarRepository.RawPost>()
                               for (raw in rawPosts) {
