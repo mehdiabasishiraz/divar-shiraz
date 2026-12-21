@@ -1,2555 +1,417 @@
-name: Build Divar Shiraz APK
+name: Build Android APK
 
 on:
   push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Prepare Android SDK
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager 2>/dev/null | head -n 1)
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
-          fi
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: 8.5
-
-      - name: Create Project Files
-        run: |
-          mkdir -p app/src/main/java/com/example/divarfilter
-          mkdir -p app/src/main/res/values
-          mkdir -p app/src/main/res/drawable
-
-          cat << 'EOF' > settings.gradle.kts
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "DivarFilter"
-          include(":app")
-          EOF
-
-          cat << 'EOF' > build.gradle.kts
-          plugins {
-              id("com.android.application") version "8.2.2" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.22" apply false
-          }
-          EOF
-
-          cat << 'EOF' > gradle.properties
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          kotlin.code.style=official
-          android.nonTransitiveRClass=true
-          EOF
-
-          cat << 'EOF' > app/build.gradle.kts
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
-
-          android {
-              namespace = "com.example.divarfilter"
-              compileSdk = 34
-
-              defaultConfig {
-                  applicationId = "com.example.divarfilter"
-                  minSdk = 26
-                  targetSdk = 34
-                  versionCode = 26
-                  versionName = "26.0"
-              }
-
-              buildTypes {
-                  release {
-                      isMinifyEnabled = false
-                  }
-              }
-
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions { jvmTarget = "17" }
-              buildFeatures { compose = true }
-              composeOptions { kotlinCompilerExtensionVersion = "1.5.8" }
-              packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-          }
-
-          dependencies {
-              implementation(platform("androidx.compose:compose-bom:2024.02.00"))
-              implementation("androidx.compose.ui:ui")
-              implementation("androidx.compose.material3:material3")
-              implementation("androidx.compose.material:material-icons-extended")
-              implementation("androidx.activity:activity-compose:1.8.2")
-              implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
-              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-              implementation("androidx.core:core-ktx:1.12.0")
-              implementation("com.squareup.retrofit2:retrofit:2.9.0")
-              implementation("com.squareup.retrofit2:converter-gson:2.9.0")
-              implementation("com.squareup.okhttp3:okhttp:4.12.0")
-              implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
-              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-              implementation("io.coil-kt:coil-compose:2.5.0")
-          }
-          EOF
-
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.VIBRATE" />
-              <application
-                  android:allowBackup="true"
-                  android:label="اسطوره | رهن و اجاره شیراز"
-                  android:icon="@drawable/ic_asotureh_logo"
-                  android:roundIcon="@drawable/ic_asotureh_logo"
-                  android:supportsRtl="true"
-                  android:theme="@style/Theme.DivarFilter">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-                  <service
-                      android:name=".AdMonitorService"
-                      android:exported="false"
-                      android:foregroundServiceType="dataSync" />
-              </application>
-          </manifest>
-          EOF
-
-          cat << 'EOF' > app/src/main/res/values/themes.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="Theme.DivarFilter" parent="android:Theme.Material.Light.NoActionBar" />
-          </resources>
-          EOF
-
-          cat << 'EOF' > app/src/main/res/drawable/ic_asotureh_logo.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp"
-              android:height="108dp"
-              android:viewportWidth="108"
-              android:viewportHeight="108">
-              <path
-                  android:fillColor="#5D0000"
-                  android:pathData="M54,3 L99,24 C99,55 88,85 54,105 C20,85 9,55 9,24 Z"/>
-              <path
-                  android:fillColor="#FFD54F"
-                  android:pathData="M54,8 L94,27 C94,55 84,81 54,99.5 C24,81 14,55 14,27 Z"/>
-              <path
-                  android:fillColor="#9E0000"
-                  android:pathData="M54,12 L90,29 C90,54 81,78 54,95 C27,78 18,54 18,29 Z"/>
-              <path
-                  android:fillColor="#FFD54F"
-                  android:pathData="M30,40 L42,26 L54,36 L66,26 L78,40 L72,45 L66,36 L54,46 L42,36 L36,45 Z"/>
-              <path
-                  android:fillColor="#FFF3C4"
-                  android:pathData="M54,14 L56.8,20.2 L63.5,20.9 L58.4,25.5 L59.8,32 L54,28.8 L48.2,32 L49.6,25.5 L44.5,20.9 L51.2,20.2 Z"/>
-              <path
-                  android:fillColor="#FFFFFF"
-                  android:pathData="M54,45 L78,88 L67,88 L62.2,77 L45.8,77 L41,88 L30,88 Z M54,57 L59.5,69 L48.5,69 Z"/>
-              <path
-                  android:fillColor="#FFC107"
-                  android:pathData="M24,48 L30,48 L30,78 L24,78 Z"/>
-              <path
-                  android:fillColor="#FFC107"
-                  android:pathData="M78,48 L84,48 L84,78 L78,78 Z"/>
-              <path
-                  android:fillColor="#FFD54F"
-                  android:pathData="M40,84 L54,93 L68,84 L64,80 L54,86.5 L44,80 Z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/example/divarfilter/MainActivity.kt
-          package com.example.divarfilter
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.PendingIntent
-          import android.app.Service
-          import android.content.Context
-          import android.content.Intent
-          import android.content.SharedPreferences
-          import android.content.pm.PackageManager
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.os.IBinder
-          import androidx.activity.ComponentActivity
-          import androidx.activity.compose.setContent
-          import androidx.compose.foundation.Image
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.clickable
-          import androidx.compose.foundation.isSystemInDarkTheme
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.lazy.LazyColumn
-          import androidx.compose.foundation.lazy.LazyListState
-          import androidx.compose.foundation.lazy.items
-          import androidx.compose.foundation.lazy.rememberLazyListState
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.filled.CheckCircle
-          import androidx.compose.material.icons.filled.Phone
-          import androidx.compose.material.icons.filled.Refresh
-          import androidx.compose.material.icons.outlined.CheckCircle
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.graphics.Brush
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.layout.ContentScale
-          import androidx.compose.ui.platform.LocalContext
-          import androidx.compose.ui.res.painterResource
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.text.style.TextAlign
-          import androidx.compose.ui.text.style.TextOverflow
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import androidx.core.app.NotificationCompat
-          import androidx.core.content.ContextCompat
-          import androidx.lifecycle.ViewModel
-          import androidx.lifecycle.viewModelScope
-          import androidx.lifecycle.viewmodel.compose.viewModel
-          import coil.compose.AsyncImage
-          import com.google.gson.Gson
-          import com.google.gson.JsonArray
-          import com.google.gson.JsonElement
-          import com.google.gson.JsonObject
-          import com.google.gson.reflect.TypeToken
-          import kotlinx.coroutines.CoroutineScope
-          import kotlinx.coroutines.Dispatchers
-          import kotlinx.coroutines.Job
-          import kotlinx.coroutines.SupervisorJob
-          import kotlinx.coroutines.async
-          import kotlinx.coroutines.awaitAll
-          import kotlinx.coroutines.cancel
-          import kotlinx.coroutines.coroutineScope
-          import kotlinx.coroutines.delay
-          import kotlinx.coroutines.flow.MutableStateFlow
-          import kotlinx.coroutines.flow.StateFlow
-          import kotlinx.coroutines.flow.asStateFlow
-          import kotlinx.coroutines.isActive
-          import kotlinx.coroutines.launch
-          import kotlinx.coroutines.sync.Semaphore
-          import kotlinx.coroutines.sync.withPermit
-          import kotlinx.coroutines.withContext
-          import okhttp3.OkHttpClient
-          import okhttp3.Request
-          import okhttp3.logging.HttpLoggingInterceptor
-          import retrofit2.Response
-          import retrofit2.Retrofit
-          import retrofit2.converter.gson.GsonConverterFactory
-          import retrofit2.http.Body
-          import retrofit2.http.GET
-          import retrofit2.http.POST
-          import retrofit2.http.Path
-          import java.util.concurrent.TimeUnit
-          import kotlin.random.Random
-
-          fun JsonObject.str(key: String): String? {
-              val el = get(key) ?: return null
-              if (el.isJsonNull) return null
-              return try { el.asString } catch (_: Exception) { null }
-          }
-
-          fun JsonObject.obj(key: String): JsonObject? {
-              val el = get(key) ?: return null
-              return if (el.isJsonObject) el.asJsonObject else null
-          }
-
-          fun JsonObject.arr(key: String): JsonArray? {
-              val el = get(key) ?: return null
-              return if (el.isJsonArray) el.asJsonArray else null
-          }
-
-          fun decodeUnicodeEscapes(input: String): String {
-              if (!input.contains("\\u")) return input
-              val sb = StringBuilder()
-              var i = 0
-              while (i < input.length) {
-                  if (i + 5 < input.length && input[i] == '\\' && input[i + 1] == 'u') {
-                      val hex = input.substring(i + 2, i + 6)
-                      val code = hex.toIntOrNull(16)
-                      if (code != null) {
-                          sb.append(code.toChar())
-                          i += 6
-                          continue
-                      }
-                  }
-                  sb.append(input[i])
-                  i++
-              }
-              return sb.toString()
-          }
-
-          enum class DealType(val title: String) {
-              RENT("رهن و اجاره"),
-              SALE("فروش")
-          }
-
-          object PriceParser {
-              fun normalizeDigits(s: String): String {
-                  val sb = StringBuilder()
-                  for (ch in s) {
-                      val mapped = when (ch) {
-                          in '۰'..'۹' -> '0' + (ch - '۰')
-                          in '٠'..'٩' -> '0' + (ch - '٠')
-                          else -> ch
-                      }
-                      sb.append(mapped)
-                  }
-                  return sb.toString()
-              }
-
-              private fun clean(raw: String): String {
-                  var s = normalizeDigits(raw)
-                      .replace(",", "")
-                      .replace("٬", "")
-                      .replace("،", " ")
-                      .replace("\u200c", " ")
-                      .replace("\u200f", "")
-                      .replace("\u200e", "")
-                  s = Regex("(?:09\\d{9}|0\\d{9,10})").replace(s, " ")
-                  return s
-              }
-
-              fun looksLikePrice(raw: String): Boolean {
-                  val s = normalizeDigits(raw)
-                  if (s.contains("تومان") || s.contains("میلیارد") || s.contains("میلیون") ||
-                      s.contains("توافقی") || s.contains("رایگان") || s.contains("همت")
-                  ) return true
-                  return Regex("\\d{4,}").containsMatchIn(s.replace(",", ""))
-              }
-          }
-
-          object TimeHelper {
-              const val RETENTION_MS = 7 * 24 * 60 * 60 * 1000L
-              const val REVIEWED_RETENTION_MS = 24 * 60 * 60 * 1000L
-
-              fun isExpired(ad: AdItem, now: Long): Boolean {
-                  return if (ad.isReviewed) {
-                      ad.reviewedAtMs?.let { now - it >= REVIEWED_RETENTION_MS } ?: false
-                  } else {
-                      now - ad.addedAtMs >= RETENTION_MS
-                  }
-              }
-              private const val GRACE_MS = 15 * 60 * 1000L
-
-              fun normalize(s: String): String {
-                  return PriceParser.normalizeDigits(s)
-                      .replace("\u200c", " ")
-                      .replace("\u200f", "")
-                      .replace("\u200e", "")
-                      .replace('ي', 'ی')
-                      .replace('ك', 'ک')
-                      .lowercase()
-              }
-
-              fun parseRelative(label: String, nowMs: Long): Pair<Boolean, Long>? {
-                  if (label.isBlank()) return null
-                  val n = normalize(label)
-                  if (n.contains("لحظاتی پیش") || n.contains("لحظه پیش") ||
-                      n.contains("چند لحظه") || n.contains("هم اکنون") ||
-                      n.contains("همین الان") || n.contains("همین حالا") ||
-                      n.contains("هم‌اکنون")
-                  ) return Pair(true, nowMs - 60_000L)
-
-                  if (n.contains("نیم ساعت پیش")) return Pair(true, nowMs - 30 * 60_000L)
-                  if (n.contains("یک ساعت پیش") || n.contains("۱ ساعت پیش") || n.contains("1 ساعت پیش")) {
-                      return Pair(true, nowMs - 60 * 60_000L)
-                  }
-                  Regex("([0-9]+)\\s*دقیقه\\s*پیش").find(n)?.let { m ->
-                      val mins = m.groupValues[1].toLongOrNull() ?: 0L
-                      return Pair(mins <= 7 * 1440L, nowMs - mins * 60_000L)
-                  }
-                  Regex("([0-9]+)\\s*ساعت\\s*پیش").find(n)?.let { m ->
-                      val hours = m.groupValues[1].toLongOrNull() ?: 0L
-                      return Pair(hours <= 7 * 24L, nowMs - hours * 60 * 60_000L)
-                  }
-                  Regex("([0-9]+)\\s*روز\\s*پیش").find(n)?.let { m ->
-                      val days = m.groupValues[1].toLongOrNull() ?: 0L
-                      return Pair(days <= 7L, nowMs - days * 24 * 60 * 60_000L)
-                  }
-                  if (n.contains("هفته پیش") || n.contains("هفته قبل")) {
-                      return Pair(true, nowMs - 7 * 24 * 60 * 60_000L)
-                  }
-                  if (n.contains("ماه پیش") || n.contains("ماه قبل") || n.contains("سال پیش")) {
-                      return Pair(false, nowMs - 30 * 24 * 60 * 60_000L)
-                  }
-                  if (n.contains("امروز")) return Pair(true, nowMs - 60 * 60_000L)
-                  if (n.contains("دیروز")) return Pair(true, nowMs - 24 * 60 * 60_000L)
-                  return null
-              }
-
-              fun isDefinitelyOlderThan7Days(timeHint: String): Boolean {
-                  if (timeHint.isBlank()) return false
-                  val n = normalize(timeHint)
-                  if (n.contains("لحظاتی پیش") || n.contains("لحظه پیش") ||
-                      n.contains("دقیقه پیش") || n.contains("ساعت پیش") ||
-                      n.contains("امروز") || n.contains("دیروز") ||
-                      n.contains("نیم ساعت") || n.contains("همین حالا") ||
-                      n.contains("هم اکنون")
-                  ) return false
-                  Regex("([0-9]+)\\s*روز\\s*پیش").find(n)?.let { m ->
-                      val days = m.groupValues[1].toLongOrNull() ?: 0L
-                      return days > 7L
-                  }
-                  if (n.contains("ماه پیش") || n.contains("ماه قبل") || n.contains("سال پیش")) {
-                      return true
-                  }
-                  return false
-              }
-
-              fun isWithinLast7Days(
-                  cardTimeText: String,
-                  detail: JsonObject?,
-                  nowMs: Long
-              ): Pair<Boolean, Long> {
-                  val rel = parseRelative(cardTimeText, nowMs)
-                  if (rel != null) return rel
-
-                  if (detail != null) {
-                      val ts = extractTimestamp(detail, nowMs)
-                      if (ts != null) {
-                          val age = nowMs - ts
-                          val ok = age in -GRACE_MS..RETENTION_MS
-                          return Pair(ok, ts)
-                      }
-                  }
-                  return Pair(true, nowMs)
-              }
-
-              private fun extractTimestamp(root: JsonElement, nowMs: Long): Long? {
-                  var result: Long? = null
-                  val explicitKeys = setOf(
-                      "timestamp", "created_at", "publish_date", "published_at",
-                      "published", "sort_date", "updated_at"
-                  )
-                  fun walk(e: JsonElement) {
-                      if (result != null) return
-                      when {
-                          e.isJsonObject -> {
-                              val o = e.asJsonObject
-                              val sec = (o.str("section_name") ?: o.str("widget_type")
-                                  ?: o.str("type") ?: "").uppercase()
-                              if (sec.contains("SIMILAR") || sec.contains("SUGGESTED") ||
-                                  sec.contains("RELATED") || sec.contains("SEO")
-                              ) return
-                              o.entrySet().forEach { (k, v) ->
-                                  val lk = k.lowercase()
-                                  if (lk.contains("similar") || lk.contains("suggested") ||
-                                      lk.contains("related") || lk.contains("seo") ||
-                                      lk.contains("breadcrumb") || lk.contains("footer")
-                                  ) return@forEach
-                                  if (explicitKeys.any { lk == it } && !v.isJsonNull && v.isJsonPrimitive) {
-                                      val p = v.asJsonPrimitive
-                                      if (p.isNumber) {
-                                          val raw = p.asLong
-                                          val ts = when {
-                                              raw in 1_500_000_000L..2_100_000_000L -> raw * 1000L
-                                              raw in 1_500_000_000_000L..2_100_000_000_000L -> raw
-                                              else -> null
-                                          }
-                                          if (ts != null) result = ts
-                                      } else if (p.isString) {
-                                          val cleaned = p.asString.trim()
-                                          val num = cleaned.toLongOrNull()
-                                          val ts = when {
-                                              num != null && num in 1_500_000_000L..2_100_000_000L -> num * 1000L
-                                              num != null && num in 1_500_000_000_000L..2_100_000_000_000L -> num
-                                              else -> try {
-                                                  if (cleaned.contains("T") && cleaned.contains("-")) {
-                                                      val s2 = cleaned.substringBefore(".").replace("Z", "+00:00")
-                                                      val inst = java.time.Instant.parse(
-                                                          if (s2.endsWith("+00:00")) s2 else "$s2+00:00"
-                                                      )
-                                                      inst.toEpochMilli()
-                                                  } else null
-                                              } catch (_: Exception) { null }
-                                          }
-                                          if (ts != null && ts in (nowMs - 10 * 365 * 24 * 60 * 60 * 1000L)..(nowMs + 24 * 60 * 60 * 1000L)) {
-                                              result = ts
-                                          }
-                                      }
-                                  }
-                                  walk(v)
-                              }
-                          }
-                          e.isJsonArray -> e.asJsonArray.forEach { walk(it) }
-                      }
-                  }
-                  walk(root)
-                  return result
-              }
-          }
-
-          class AdFilter {
-              private val brokerKeywords = listOf(
-                  "مشاور املاک",
-                  "مشاورین املاک", "بدون واسطه", "بدون‌واسطه", "عدم همکاری با املاک",
-                  "همکار محترم تماس نگیرد", "همکار محترم تماس نگیرند", "املاک هستیم",
-                  "کارشناس فروش", "مشاور فروش", "کارشناسان", "کارشناس رهن و اجاره",
-                  "دپارتمان", "بانک اطلاعات",
-                  "مشاورین",
-                  "مشاور مسکن",
-                  "مشاور شما",
-                  "مشاور خرید",
-                  "مشاور فروش",
-                  "مشاور رهن",
-                  "مشاور اجاره",
-                  "مشاور ملکی",
-                  "پروفایل مشاور",
-                  "پروفایل مشاور املاک",
-                  "فعالیت از",
-                  "سال سابقه",
-                  "سابقه ی رهن",
-                  "سابقه رهن",
-                  "سابقه ی اجاره",
-                  "سابقه اجاره",
-                  "سابقه کار",
-                  "سابقه فعالیت",
-                  "املاک هستیم",
-                  "املاک",
-                  "هلدینگ",
-                  "بانک اطلاعات",
-                  "بنگاه",
-                  "آژانس",
-                  "کد فایل",
-                  "کد ملک",
-                  "فایلینگ",
-                  "فایل داریم",
-                  "فایل موجود",
-                  "چند فایل",
-                  "فایل‌های مشابه",
-                  "موارد مشابه",
-                  "تیم فروش",
-                  "کارشناس فروش",
-                  "کارشناس املاک",
-                  "کارشناس مسکن",
-                  "کارشناس رهن",
-                  "کارشناس ملکی",
-                  "کارشناس شما",
-                  "کارگزار ملک",
-                  "کارگزار املاک",
-                  "دفتر املاک",
-                  "شرکت املاک",
-                  "گروه املاک",
-                  "مجموعه املاک",
-                  "املاک و مستغلات",
-                  "دلال",
-                  "واسطه",
-                  "عدم همکاری",
-                  "همکار محترم",
-                  "همکاران محترم",
-                  "لطفا بدون واسطه",
-                  "لطفاً بدون واسطه",
-                  "مشاور محترم",
-                  "آژانس مسکن",
-                  "دفتر مشاور",
-                  "کارشناس رسمی",
-                  "امور ملکی",
-                  "کارشناس امور ملکی",
-                  "کارشناس فروش و رهن",
-                  "مشاور خرید و فروش",
-                  "مشاور فروش و اجاره",
-                  "پاسخگویی 24 ساعته",
-                  "پاسخگویی شبانه روزی"
-              )
-
-              private val excludedTypes = listOf(
-                  "مبله", "منزل مبله", "آپارتمان مبله", "هتل آپارتمان", "هتل‌آپارتمان",
-                  "اجاره روزانه", "اجاره شبانه", "روزانه", "شبانه", "ساعتی",
-                  "کوتاه مدت", "کوتاه‌مدت",
-                  "باغ", "باغشهر", "باغ‌شهر", "باغچه",
-                  "مسافر خانه", "مسافرخانه", "خانه مسافر", "مهمانپذیر", "مهمان پذیر",
-                  "اقامتگاه", "پانسیون", "خوابگاه", "بوم گردی", "بومگردی",
-                  "هم خانه", "همخانه", "هم‌خانه", "همخونه", "هم خانه ای",
-                  "هم منزلی", "هم‌منزلی", "هممنزلی",
-                  "شراکت در اجاره", "شراکت اجاره", "شریک در اجاره", "شریک اجاره",
-                  "اجاره اتاق", "اتاق اجاره", "اجاره‌ی اتاق",
-                  "نیازمند", "نیازمندیم", "نیاز مند", "نیاز مندیم"
-              )
-
-              private val blockedAreas = listOf(
-                  "کیان آباد", "کیان‌آباد", "کیانآباد",
-                  "کفترک"
-              )
-
-              private val allowedAreas = listOf(
-                  "قصردشت", "قصرالدشت", "قدوسی شرقی", "قدوسی غربی", "قدوسی",
-                  "مهدی آباد", "تلخداش", "گودگری", "رحمت آباد", "ابیوردی",
-                  "چنچنه", "ارم", "بلوار ارم", "جمهوری", "جمهوری اسلامی",
-                  "تپه تلویزیون", "کوهسار", "خاکشناسی", "نارون",
-                  "ملاصدرا", "مشیر غربی", "مشیر فاطمی", "مشیر", "زند",
-                  "هفت تیر", "شوریده شیرازی", "پارامونت", "سعدی", "حافظ",
-                  "فردوسی", "انقلاب", "انقلاب اسلامی", "هنگ", "بنفشه",
-                  "بهشتی", "خلدبرین", "معدل", "هدایت", "خلیلی", "حکیمی",
-                  "برق", "نیکان", "جمالی", "تاج آباد", "چوگیا", "کوی دانشگاه",
-                  "باغ صفا", "آزادی", "اطلسی", "بلوار هجرت", "فروغی",
-                  "سمیه", "خلبانان", "پزشکان", "گلها", "دنا", "سجادیه",
-                  "کسایی", "کبار", "بلوار بهشت", "مهر", "قم آباد", "افسران",
-                  "بهبهانی", "شاه پریون", "چهل مقام", "هفت تنان", "حر",
-                  "آسمان", "سرباز", "شبان", "باغ حوض", "کلاه دوز",
-                  "فلاحی", "آقایی", "حدیث", "معلم", "محلاتی", "دینکان",
-                  "فرمانداری", "شهرک استقلال", "استقلال", "همت",
-                  "پاسداران", "امیرکبیر", "باهنر", "رحمت", "مطهری",
-                  "ستارخان", "رادفر", "عفیف آباد", "بعثت", "زرهی",
-                  "گلشن", "بلوار استقلال", "هوابرد", "درکی", "شهید پوربیرک",
-                  "شهید بور بیرک", "اتحاد", "قلیشویی", "عادل آباد",
-                  "سراج", "پوستچی", "مهدیه", "سیمان", "ایمان",
-                  "صاحب الامر", "سفیر", "عدالت", "احصار",
-                  "قدمگاه", "اصلاح نژاد", "پاسارگاد شرقی", "پاسارگاد غربی",
-                  "پاسارگاد", "کشن", "پاییز", "بیست متری امام خمینی",
-                  "بیست متری", "باغ حوض", "سیاحتگر",
-                  "همایون", "عشایری", "شهرک پرستو", "هدهد",
-                  "چمران", "بلوار شهید چمران", "معالی آباد",
-                  "معالی‌آباد", "فرهنگشهر", "فرهنگ شهر", "نیایش",
-                  "ساحلی", "ساحلی غربی", "ساحلی شرقی", "خبرنگار",
-                  "میرزای شرقی", "میرزای غربی", "میرزای", "دانش آموز",
-                  "زرگری", "مطهری شمالی", "مطهری جنوبی",
-                  "صنایع", "آرین", "آدینه", "حسینی الهاشمی",
-                  "شهرک جوادیه", "جوادیه", "پردیس", "منصورآباد",
-                  "منصور آباد", "جماران",
-                  "بلوار رحمت غربی", "بلوار رحمت", "سفیر شمالی",
-                  "سفیر جنوبی", "بلوار صلح", "پوربیرک",
-                  "عدالت شمالی", "لاله", "ارتش", "سپاسی", "نادر",
-                  "گلدشت معالی آباد", "تاچارا", "بلوار پرستار",
-                  "کوی وحدت", "تاکستان"
-              )
-
-              private val exactAreas = setOf(
-                  "حر", "ارم", "هنگ", "زند", "مهر", "دنا", "برق",
-                  "رشد", "لاله", "کبار", "سراج", "فراز", "نادر", "همت",
-                  "سعدی", "حافظ", "فردوسی", "استقلال", "گلشن", "کشن",
-                  "پاییز", "معلم", "ایمان", "عدالت", "سفیر", "اتحاد",
-                  "درکی", "زرگری", "نیایش", "چمران", "ساحلی", "خبرنگار"
-              )
-
-              private val brokerPriceFormatRegex =
-                  Regex("\\d[\\d,٬.]*\\s*تومان\\s*[|｜]\\s*\\d[\\d,٬.]*\\s*تومان")
-
-              fun normalize(text: String): String {
-                  val decoded = decodeUnicodeEscapes(text)
-                  return decoded
-                      .replace("\u200c", " ")
-                      .replace("\u200f", "")
-                      .replace("\u200e", "")
-                      .replace('ي', 'ی')
-                      .replace('ك', 'ک')
-                      .lowercase()
-              }
-
-              private fun sanitizePersonalNoBroker(n: String): String = n
-
-              fun sanitizeNoBrokerForDetail(text: String): String {
-                  return sanitizePersonalNoBroker(normalize(text))
-              }
-
-              fun hasBrokerKeyword(text: String): Boolean {
-                  val n = sanitizePersonalNoBroker(normalize(text))
-                  for (kw in brokerKeywords) {
-                      if (n.contains(normalize(kw))) return true
-                  }
-                  if (brokerPriceFormatRegex.containsMatchIn(n)) return true
-                  return false
-              }
-
-              fun hasExcludedType(text: String): Boolean {
-                  val n = normalize(text)
-                      .replace("باغ صفا", "باغصفا_allow")
-                      .replace("باغ‌صفا", "باغصفا_allow")
-                      .replace("باغ حوض", "باغحوض_allow")
-                      .replace("باغ‌حوض", "باغحوض_allow")
-                  for (kw in excludedTypes) {
-                      if (n.contains(normalize(kw))) return true
-                  }
-                  return false
-              }
-
-              fun isBlockedArea(text: String): Boolean {
-                  val n = normalize(text).replace(" ", "")
-                  for (b in blockedAreas) {
-                      val nb = normalize(b).replace(" ", "")
-                      if (nb.isNotBlank() && n.contains(nb)) return true
-                  }
-                  return false
-              }
-
-              fun isInAllowedArea(text: String): Boolean {
-                  if (text.isBlank() || isBlockedArea(text)) return false
-                  val n = normalize(text).replace("ي", "ی").replace("ك", "ک")
-                  val compact = n.replace(" ", "")
-                  val districtRegex = Regex("(?:منطقه|ناحیه)\\s*([0-9۰-۹٠-٩]+)")
-                  val match = districtRegex.find(n) ?: districtRegex.find(compact) ?: return false
-                  val number = PriceParser.normalizeDigits(match.groupValues[1])
-                  return number in setOf("1", "4", "6")
-              }
-
-              fun isGenericPrimaryLocation(text: String): Boolean = text.isBlank()
-          }
-
-          data class AdItem(
-              val token: String,
-              val title: String,
-              val subtitle: String,
-              val price: String,
-              val imageUrl: String?,
-              val url: String,
-              val fullText: String,
-              val dealType: DealType = DealType.RENT,
-              val createdAtMs: Long = System.currentTimeMillis(),
-              val addedAtMs: Long = System.currentTimeMillis(),
-              val reviewedAtMs: Long? = null,
-              val isReviewed: Boolean = false,
-              val isNew: Boolean = false
-          )
-
-          interface DivarApi {
-              @POST("v8/postlist/w/search")
-              suspend fun searchAds(@Body body: Any): Response<JsonObject>
-
-              @GET("v8/posts-v2/web/{token}")
-              suspend fun getPostDetailsV2(@Path("token") token: String): Response<JsonObject>
-          }
-
-          data class DetailInfo(
-              val description: String,
-              val seller: String,
-              val attributes: String,
-              val priceDisplay: String?,
-              val isBusiness: Boolean
-          )
-
-          sealed class VerifyResult {
-              data class Valid(val ad: AdItem) : VerifyResult()
-              object Rejected : VerifyResult()
-              object Retry : VerifyResult()
-          }
-
-          object AdCacheManager {
-              private val gson = Gson()
-              private var prefs: SharedPreferences? = null
-
-              val adsFlow = MutableStateFlow<List<AdItem>>(emptyList())
-              val newAdsCountFlow = MutableStateFlow(0)
-
-              val knownTokens = mutableSetOf<String>()
-              val rejectedTokens = mutableSetOf<String>()
-              val deletedTokens = mutableSetOf<String>()
-              val newTokens = mutableSetOf<String>()
-
-              @Volatile
-              var isAppForeground: Boolean = false
-
-              private val lock = Any()
-
-              fun init(context: Context) {
-                  synchronized(lock) {
-                      if (prefs != null) return
-                      prefs = context.applicationContext.getSharedPreferences("divar_asotureh_v25", Context.MODE_PRIVATE)
-                      loadCacheLocked()
-                  }
-              }
-
-              private fun isExpired(ad: AdItem, now: Long): Boolean = TimeHelper.isExpired(ad, now)
-
-              private fun loadCacheLocked() {
-                  try {
-                      val json = prefs?.getString("cached_ads_v25", null) ?: return
-                      val type = object : TypeToken<List<AdItem>>() {}.type
-                      val list: List<AdItem> = gson.fromJson(json, type) ?: emptyList()
-                      val now = System.currentTimeMillis()
-                      val valid = list.filter { !isExpired(it, now) }
-                      val deletedSet = prefs?.getStringSet("deleted_tokens", emptySet()) ?: emptySet()
-                      deletedTokens.addAll(deletedSet)
-                      rejectedTokens.addAll(deletedSet)
-                      knownTokens.addAll(deletedSet)
-                      val reviewedSet = prefs?.getStringSet("reviewed", emptySet()) ?: emptySet()
-                      val newSet = prefs?.getStringSet("new_tokens", emptySet()) ?: emptySet()
-                      val restored = valid.map {
-                          it.copy(
-                              isReviewed = reviewedSet.contains(it.token),
-                              isNew = newSet.contains(it.token)
-                          )
-                      }
-                      adsFlow.value = restored
-                      knownTokens.addAll(restored.map { it.token })
-                      newTokens.addAll(newSet)
-                      refreshCountsLocked(restored)
-                  } catch (_: Exception) { }
-              }
-
-              private fun refreshCountsLocked(ads: List<AdItem>) {
-                  newAdsCountFlow.value = ads.count { it.isNew }
-              }
-
-              fun saveCache(ads: List<AdItem>) {
-                  synchronized(lock) {
-                      adsFlow.value = ads
-                      try {
-                          prefs?.edit()?.putString("cached_ads_v25", gson.toJson(ads))?.apply()
-                      } catch (_: Exception) { }
-                  }
-              }
-
-              fun addValidAds(newAds: List<AdItem>, fromBackground: Boolean): Boolean {
-                  synchronized(lock) {
-                      val now = System.currentTimeMillis()
-                      val hadExisting = adsFlow.value.isNotEmpty()
-                      val current = adsFlow.value.filter { !isExpired(it, now) }.toMutableList()
-                      val existingTokens = current.map { it.token }.toMutableSet()
-                      var addedAny = false
-                      for (ad in newAds) {
-                          knownTokens.add(ad.token)
-                          if (!existingTokens.contains(ad.token)) {
-                              val shouldMarkNew = fromBackground && hadExisting
-                              val marked = ad.copy(
-                                  isNew = shouldMarkNew,
-                                  isReviewed = false,
-                                  addedAtMs = now,
-                                  reviewedAtMs = null
-                              )
-                              current.add(marked)
-                              if (shouldMarkNew) newTokens.add(ad.token)
-                              addedAny = true
-                          }
-                      }
-                      if (addedAny) {
-                          refreshCountsLocked(current)
-                          saveCache(current)
-                          try {
-                              prefs?.edit()?.putStringSet("new_tokens", newTokens)?.apply()
-                          } catch (_: Exception) { }
-                      }
-                      return addedAny
-                  }
-              }
-
-              fun toggleReviewed(token: String) {
-                  synchronized(lock) {
-                      val reviewedSet = prefs?.getStringSet("reviewed", emptySet())?.toMutableSet() ?: mutableSetOf()
-                      val now = System.currentTimeMillis()
-                      val current = adsFlow.value.map { ad ->
-                          if (ad.token == token) {
-                              val newStatus = !ad.isReviewed
-                              if (newStatus) reviewedSet.add(token) else reviewedSet.remove(token)
-                              ad.copy(
-                                  isReviewed = newStatus,
-                                  reviewedAtMs = if (newStatus) now else null
-                              )
-                          } else ad
-                      }
-                      prefs?.edit()?.putStringSet("reviewed", reviewedSet)?.apply()
-                      saveCache(current)
-                  }
-              }
-
-              fun pruneExpired() {
-                  synchronized(lock) {
-                      val now = System.currentTimeMillis()
-                      val current = adsFlow.value.filterNot { isExpired(it, now) }
-                      if (current.size != adsFlow.value.size) {
-                          refreshCountsLocked(current)
-                          saveCache(current)
-                      }
-                  }
-              }
-
-              fun deleteAd(token: String) {
-                  synchronized(lock) {
-                      val current = adsFlow.value.filterNot { it.token == token }
-                      rejectedTokens.add(token)
-                      deletedTokens.add(token)
-                      newTokens.remove(token)
-                      prefs?.edit()?.putStringSet("deleted_tokens", deletedTokens.toSet())?.apply()
-                      prefs?.edit()?.putStringSet("reviewed", (prefs?.getStringSet("reviewed", emptySet()) ?: emptySet()).filterNot { it == token }.toSet())?.apply()
-                      prefs?.edit()?.putStringSet("new_tokens", newTokens.toSet())?.apply()
-                      refreshCountsLocked(current)
-                      saveCache(current)
-                  }
-              }
-
-              fun clearNewBadges() {
-                  synchronized(lock) {
-                      newTokens.clear()
-                      prefs?.edit()?.putStringSet("new_tokens", emptySet())?.apply()
-                      val current = adsFlow.value.map { it.copy(isNew = false) }
-                      refreshCountsLocked(current)
-                      saveCache(current)
-                  }
-              }
-
-              fun markTokenRejected(token: String) {
-                  synchronized(lock) {
-                      rejectedTokens.add(token)
-                  }
-              }
-
-              fun isKnownOrRejected(token: String): Boolean {
-                  synchronized(lock) {
-                      return knownTokens.contains(token) || rejectedTokens.contains(token)
-                  }
-              }
-          }
-
-          class DivarRepository {
-              private val filter = AdFilter()
-
-              private val userAgents = listOf(
-                  "Mozilla/5.0 (Linux; Android 13; SM-S908B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36",
-                  "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36",
-                  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Mobile/15E148 Safari/604.1",
-                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-              )
-
-              private val okHttp: OkHttpClient = OkHttpClient.Builder()
-                  .connectTimeout(20, TimeUnit.SECONDS)
-                  .readTimeout(20, TimeUnit.SECONDS)
-                  .addInterceptor { chain ->
-                      val ua = userAgents[Random.nextInt(userAgents.size)]
-                      val req = chain.request().newBuilder()
-                          .addHeader("User-Agent", ua)
-                          .addHeader("Accept", "application/json, text/plain, */*")
-                          .addHeader("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
-                          .addHeader("Origin", "https://divar.ir")
-                          .addHeader("Referer", "https://divar.ir/")
-                          .build()
-                      chain.proceed(req)
-                  }
-                  .addInterceptor(
-                      HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
-                  )
-                  .build()
-
-              private val api: DivarApi = Retrofit.Builder()
-                  .baseUrl("https://api.divar.ir/")
-                  .client(okHttp)
-                  .addConverterFactory(GsonConverterFactory.create())
-                  .build()
-                  .create(DivarApi::class.java)
-
-              data class RawPost(
-                  val token: String,
-                  val title: String,
-                  val subtitle: String,
-                  val price: String,
-                  val imageUrl: String?,
-                  val fullText: String,
-                  val timeHintText: String,
-                  val dealType: DealType,
-                  val municipalDistrict: String = ""
-              )
-
-              private fun buildSearchBody(cat: String, cityId: String, cursor: JsonObject?): Map<String, Any> {
-                  val cityValue: Any = cityId.toLongOrNull() ?: cityId
-                  val body = mutableMapOf<String, Any>(
-                      "city_ids" to listOf(cityValue),
-                      "source_view" to "SEARCH",
-                      "disable_recommendation" to false,
-                      "search_data" to mapOf(
-                          "form_data" to mapOf(
-                              "data" to mapOf(
-                                  "category" to mapOf("str" to mapOf("value" to cat))
-                              )
-                          ),
-                          "server_payload" to mapOf(
-                              "@type" to "type.googleapis.com/widgets.SearchData.ServerPayload",
-                              "additional_form_data" to mapOf(
-                                  "data" to mapOf(
-                                      "sort" to mapOf("str" to mapOf("value" to "sort_date"))
-                                  )
-                              )
-                          )
-                      )
-                  )
-                  if (cursor != null) {
-                      body["pagination_data"] = cursor
-                  }
-                  return body
-              }
-
-              private fun extractPaginationData(root: JsonObject): JsonObject? {
-                  val candidates = listOf(
-                      root.obj("pagination")?.obj("data"),
-                      root.obj("pagination_data"),
-                      root.obj("action")?.obj("payload")?.obj("pagination_data"),
-                      root.obj("payload")?.obj("pagination_data"),
-                      root.obj("payload")?.obj("pagination")?.obj("data")
-                  )
-                  for (c in candidates) {
-                      if (c != null && c.size() > 0) return c
-                  }
-                  return null
-              }
-
-              private fun extractHasMore(root: JsonObject): Boolean? {
-                  val candidates = listOf(
-                      root.obj("pagination"),
-                      root.obj("action")?.obj("payload"),
-                      root.obj("payload")?.obj("pagination"),
-                      root.obj("payload")
-                  )
-                  for (c in candidates) {
-                      if (c == null) continue
-                      val hm = c.get("has_more") ?: c.get("hasMore")
-                      if (hm != null && hm.isJsonPrimitive) {
-                          try {
-                              return hm.asBoolean
-                          } catch (_: Exception) { }
-                      }
-                  }
-                  return null
-              }
-
-              private fun listWidgetsOf(root: JsonObject): JsonArray? {
-                  return root.arr("list_widgets")
-                      ?: root.obj("payload")?.arr("list_widgets")
-                      ?: root.obj("action")?.obj("payload")?.arr("list_widgets")
-                      ?: root.arr("posts_list")
-              }
-
-              private val categoriesByDeal = mapOf(
-                  DealType.RENT to listOf("residential-rent", "commercial-rent"),
-                  DealType.SALE to listOf("residential-sell", "commercial-sell")
-              )
-
-              suspend fun fetchQuickNewCandidates(
-                  cityId: String = "6"
-              ): List<RawPost> = withContext(Dispatchers.IO) {
-                  val all = mutableListOf<RawPost>()
-                  val seen = mutableSetOf<String>()
-                  for ((dealType, categories) in categoriesByDeal) {
-                    for (cat in categories) {
-                      try {
-                          val body = buildSearchBody(cat, cityId, null)
-                          val response = api.searchAds(body)
-                          if (response.isSuccessful) {
-                              response.body()?.let { root ->
-                                  val posts = parseSearchRaw(root, dealType)
-                                  for (p in posts) {
-                                      if (seen.add(p.token)) all.add(p)
-                                  }
-                              }
-                          }
-                          delay(350)
-                      } catch (_: Exception) { }
+    - uses: actions/checkout@v4
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'zulu'
+        java-version: '17'
+
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+
+    - name: Create project files
+      run: |
+        mkdir -p app/src/main/java/com/example/asouromeh
+        mkdir -p app/src/main/res/values
+        mkdir -p app/src/main/res/layout
+
+        cat > settings.gradle << 'EOF'
+        pluginManagement {
+            repositories {
+                google()
+                mavenCentral()
+                gradlePluginPortal()
+            }
+        }
+        dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories {
+                google()
+                mavenCentral()
+            }
+        }
+        rootProject.name = "AsourehDivar"
+        include ':app'
+        EOF
+
+        cat > build.gradle << 'EOF'
+        plugins {
+            id 'com.android.application' version '8.1.2' apply false
+            id 'org.jetbrains.kotlin.android' version '1.9.10' apply false
+        }
+        EOF
+
+        cat > app/build.gradle << 'EOF'
+        plugins {
+            id 'com.android.application'
+            id 'org.jetbrains.kotlin.android'
+        }
+        android {
+            namespace 'com.example.asouromeh'
+            compileSdk 34
+            defaultConfig {
+                applicationId "com.example.asouromeh"
+                minSdk 24
+                targetSdk 34
+                versionCode 1
+                versionName "1.0"
+            }
+            buildTypes {
+                release {
+                    minifyEnabled false
+                }
+            }
+            compileOptions {
+                sourceCompatibility JavaVersion.VERSION_17
+                targetCompatibility JavaVersion.VERSION_17
+            }
+            kotlinOptions {
+                jvmTarget = '17'
+            }
+        }
+        dependencies {
+            implementation 'androidx.core:core-ktx:1.12.0'
+            implementation 'androidx.appcompat:appcompat:1.6.1'
+            implementation 'com.google.android.material:material:1.11.0'
+            implementation 'androidx.recyclerview:recyclerview:1.3.2'
+            implementation 'androidx.work:work-runtime-ktx:2.9.0'
+            implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+        }
+        EOF
+
+        cat > app/src/main/AndroidManifest.xml << 'EOF'
+        <?xml version="1.0" encoding="utf-8"?>
+        <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <application
+                android:allowBackup="true"
+                android:label="املاک اسطوره"
+                android:theme="@style/Theme.Asoureh">
+                <activity android:name=".MainActivity" android:exported="true">
+                    <intent-filter>
+                        <action android:name="android.intent.action.MAIN" />
+                        <category android:name="android.intent.category.LAUNCHER" />
+                    </intent-filter>
+                </activity>
+            </application>
+        </manifest>
+        EOF
+
+        cat > app/src/main/res/values/themes.xml << 'EOF'
+        <resources>
+            <style name="Theme.Asoureh" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+                <item name="colorPrimary">#B71C1C</item>
+                <item name="colorPrimaryVariant">#7F0000</item>
+                <item name="colorOnPrimary">#FFFFFF</item>
+            </style>
+        </resources>
+        EOF
+
+        cat > app/src/main/res/values/strings.xml << 'EOF'
+        <resources>
+            <string name="app_name">املاک اسطوره</string>
+        </resources>
+        EOF
+
+        cat > app/src/main/java/com/example/asouromeh/FilterEngine.kt << 'EOF'
+        package com.example.asouromeh
+
+        object FilterEngine {
+            private val AGENCY_KEYWORDS = listOf(
+                "بدون واسطه", "عدم همکاری با املاک", "همکار محترم تماس نگیرد",
+                "املاک هستیم", "کارشناس فروش", "مشاور فروش", "کارشناسان",
+                "مشاور رهن", "کارشناس رهن", "دپارتمان", "هلدینگ",
+                "بانک اطلاعات", "مشاور املاک", "آژانس املاک",
+                "کارگزار امور ملکی", "کارگزار ملکی", "مشاور تخصصی", "کارشناس تخصصی",
+                "سابقه رهن و اجاره", "سابقه ی رهن و اجاره", "سابقه همکاری",
+                "هماهنگی بازدید", "بازدید هماهنگ", "با هماهنگی قبلی", "هماهنگی جهت بازدید",
+                "دفتر مرکزی", "ارسال فایل", "سیو فایل", "فایل ملک",
+                "زیر قیمت منطقه", "فرصت استثنایی", "انتخاب متفاوت",
+                "خرید هوشمندانه", "سوپرلوکس", "فول مشاعات لوکس",
+                "املاک کیان", "املاک اول", "املاک اسطوره", "املاک",
+                "مشاور", "کارگزار", "آژانس", "دفتر املاک", "بنگاه",
+                "پاسخگویی ۲۴ ساعته", "پاسخگویی 24 ساعته", "تماس یا واتساپ",
+                "واتساپ پاسخگو", "کد رهگیری", "فوری فوری", "فقط امروز",
+                "رهن و اجاره در", "خرید و فروش", "مشارکت در ساخت", "پیش فروش"
+            )
+
+            private val EXCLUDED_TYPES = listOf(
+                "باغ", "باغشهر", "باغ ویلا", "منزل مبله", "اجاره روزانه",
+                "هتل آپارتمان", "آپارتمان مبله", "هم خانه", "همخانه", "شریک در اجاره",
+                "سوئیت مبله", "ویلا مبله", "اقامتگاه"
+            )
+
+            private val CODE_PATTERN = Regex("کد\\s*[۰-۹0-9]{2,4}")
+            private val PHONE_PATTERN = Regex("(۰۹|09|٠٩)[۰-۹0-9]{9}")
+
+            fun shouldShow(title: String, description: String, sellerName: String = ""): Boolean {
+                val fullText = "$title $description $sellerName"
+                if (EXCLUDED_TYPES.any { fullText.contains(it, ignoreCase = true) }) return false
+                if (AGENCY_KEYWORDS.any { fullText.contains(it, ignoreCase = true) }) return false
+                if (CODE_PATTERN.containsMatchIn(description) || CODE_PATTERN.containsMatchIn(title)) return false
+                if (PHONE_PATTERN.containsMatchIn(fullText)) return false
+                val lastLine = description.lines().lastOrNull { it.isNotBlank() } ?: ""
+                val agencyEndWords = listOf("املاک", "مشاور", "کارگزار", "آژانس", "دفتر", "بنگاه")
+                if (agencyEndWords.any { lastLine.contains(it, ignoreCase = true) }) return false
+                return true
+            }
+        }
+        EOF
+
+        cat > app/src/main/java/com/example/asouromeh/Listing.kt << 'EOF'
+        package com.example.asouromeh
+
+        data class Listing(
+            val token: String,
+            val title: String,
+            val price: String,
+            val description: String,
+            val category: String,
+            val city: String = "shiraz",
+            val reviewed: Boolean = false,
+            val reviewedAt: Long = 0L
+        )
+        EOF
+
+        cat > app/src/main/java/com/example/asouromeh/MainActivity.kt << 'EOF'
+        package com.example.asouromeh
+
+        import android.app.NotificationChannel
+        import android.app.NotificationManager
+        import android.content.Context
+        import android.os.Build
+        import android.os.Bundle
+        import android.view.LayoutInflater
+        import android.view.View
+        import android.view.ViewGroup
+        import android.widget.Button
+        import android.widget.TextView
+        import androidx.appcompat.app.AppCompatActivity
+        import androidx.core.app.NotificationCompat
+        import androidx.recyclerview.widget.LinearLayoutManager
+        import androidx.recyclerview.widget.RecyclerView
+        import androidx.work.ExistingPeriodicWorkPolicy
+        import androidx.work.PeriodicWorkRequestBuilder
+        import androidx.work.WorkManager
+        import androidx.work.Worker
+        import androidx.work.WorkerParameters
+        import com.google.android.material.tabs.TabLayout
+        import okhttp3.MediaType.Companion.toMediaType
+        import okhttp3.OkHttpClient
+        import okhttp3.Request
+        import okhttp3.RequestBody.Companion.toRequestBody
+        import org.json.JSONObject
+        import java.util.concurrent.TimeUnit
+
+        class MainActivity : AppCompatActivity() {
+            private val listings = mutableListOf<Listing>()
+            private val displayed = mutableListOf<Listing>()
+            private lateinit var adapter: ListingAdapter
+
+            override fun onCreate(savedInstanceState: Bundle?) {
+                super.onCreate(savedInstanceState)
+                setContentView(R.layout.activity_main)
+
+                val tabs = findViewById<TabLayout>(R.id.tabs)
+                val rv = findViewById<RecyclerView>(R.id.recyclerView)
+                rv.layoutManager = LinearLayoutManager(this)
+                adapter = ListingAdapter()
+                rv.adapter = adapter
+
+                tabs.addTab(tabs.newTab().setText("رهن و اجاره"))
+                tabs.addTab(tabs.newTab().setText("فروش"))
+                tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+                    override fun onTabSelected(tab: TabLayout.Tab?) { filterCurrent() }
+                    override fun onTabUnselected(tab: TabLayout.Tab?) {}
+                    override fun onTabReselected(tab: TabLayout.Tab?) {}
+                })
+
+                scheduleWork()
+                fetchListings("residential-rent")
+                fetchListings("apartment-sell")
+            }
+
+            private fun filterCurrent() {
+                val tab = findViewById<TabLayout>(R.id.tabs).selectedTabPosition
+                val cat = if (tab == 0) "rent" else "sale"
+                displayed.clear()
+                displayed.addAll(listings.filter { it.category == cat && !it.reviewed })
+                adapter.notifyDataSetChanged()
+            }
+
+            private fun scheduleWork() {
+                val req = PeriodicWorkRequestBuilder<RefreshWorker>(10, TimeUnit.MINUTES).build()
+                WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                    "refresh", ExistingPeriodicWorkPolicy.KEEP, req
+                )
+            }
+
+            private fun fetchListings(categorySlug: String) {
+                Thread {
+                    try {
+                        val client = OkHttpClient()
+                        val payload = JSONObject().apply {
+                            put("city_ids", listOf("6"))
+                            put("source_view", "SEARCH")
+                            put("search_data", JSONObject().apply {
+                                put("form_data", JSONObject().apply {
+                                    put("data", JSONObject().apply {
+                                        put("category", JSONObject().apply {
+                                            put("str", JSONObject().apply { put("value", categorySlug) })
+                                        })
+                                    })
+                                })
+                            })
+                        }
+                        val req = Request.Builder()
+                            .url("https://api.divar.ir/v8/postlist/w/search")
+                            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                            .addHeader("User-Agent", "Mozilla/5.0 (Android 13)")
+                            .build()
+                        val resp = client.newCall(req).execute().body?.string() ?: return@Thread
+                        val root = JSONObject(resp)
+                        val widgets = root.optJSONArray("list_widgets") ?: return@Thread
+                        for (i in 0 until widgets.length()) {
+                            val w = widgets.getJSONObject(i)
+                            if (w.optString("widget_type") != "POST_ROW") continue
+                            val data = w.optJSONObject("data") ?: continue
+                            val token = data.optString("token")
+                            val title = data.optString("title")
+                            val desc = data.optString("middle_description_text") + " " + data.optString("bottom_description_text")
+                            val seller = data.optString("seller_name")
+                            if (FilterEngine.shouldShow(title, desc, seller)) {
+                                val cat = if (categorySlug.contains("rent")) "rent" else "sale"
+                                listings.add(Listing(token, title, data.optString("price_text"), desc, cat))
+                            }
+                        }
+                        runOnUiThread { filterCurrent() }
+                    } catch (e: Exception) { e.printStackTrace() }
+                }.start()
+            }
+
+            inner class ListingAdapter : RecyclerView.Adapter<ListingAdapter.VH>() {
+                inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+                    val tvTitle: TextView = v.findViewById(R.id.tvTitle)
+                    val tvDesc: TextView = v.findViewById(R.id.tvDesc)
+                    val btnReview: Button = v.findViewById(R.id.btnReview)
+                    val btnDelete: Button = v.findViewById(R.id.btnDelete)
+                }
+                override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+                    VH(LayoutInflater.from(parent.context).inflate(R.layout.item_listing, parent, false))
+                override fun onBindViewHolder(holder: VH, position: Int) {
+                    val item = displayed[position]
+                    holder.tvTitle.text = item.title
+                    holder.tvDesc.text = item.description.take(200)
+                    holder.btnReview.setOnClickListener {
+                        item.reviewed = true
+                        item.reviewedAt = System.currentTimeMillis()
+                        filterCurrent()
                     }
-                  }
-                  all
-              }
-
-              suspend fun fetchFullSearchRaw(
-                  cityId: String = "6",
-                  onProgress: (String) -> Unit = {}
-              ): List<RawPost> = withContext(Dispatchers.IO) {
-                  val all = mutableListOf<RawPost>()
-                  val seen = mutableSetOf<String>()
-                  val maxPagesPerCategory = 8
-                  val nowMs = System.currentTimeMillis()
-                  val allCategories = categoriesByDeal.flatMap { (deal, cats) -> cats.map { deal to it } }
-
-                  for ((i, entry) in allCategories.withIndex()) {
-                      val dealType = entry.first
-                      val cat = entry.second
-                      var cursor: JsonObject? = null
-                      var page = 1
-                      var stopCategory = false
-                      var consecutiveEmptyPages = 0
-
-                      while (page <= maxPagesPerCategory && !stopCategory) {
-                          onProgress("دریافت لیست (${i + 1}/${allCategories.size} - صفحه $page)...")
-                          val body = buildSearchBody(cat, cityId, cursor)
-
-                          try {
-                              val response = api.searchAds(body)
-                              if (!response.isSuccessful) {
-                                  if (response.code() == 429) {
-                                      delay(3000L)
-                                      continue
-                                  }
-                                  stopCategory = true
-                              } else {
-                                  val root = response.body()
-                                  if (root == null) {
-                                      stopCategory = true
-                                  } else {
-                                      val posts = parseSearchRaw(root, dealType)
-                                      if (posts.isEmpty()) {
-                                          consecutiveEmptyPages++
-                                          if (consecutiveEmptyPages >= 2) stopCategory = true
-                                      } else {
-                                          consecutiveEmptyPages = 0
-                                          var oldestOnPage = nowMs
-                                          for (p in posts) {
-                                              if (seen.add(p.token)) {
-                                                  all.add(p)
-                                              }
-                                              val rel = TimeHelper.parseRelative(p.timeHintText, nowMs)
-                                              if (rel != null && rel.second < oldestOnPage) {
-                                                  oldestOnPage = rel.second
-                                              }
-                                          }
-                                          val nextCursor = extractPaginationData(root)
-                                          val hasMore = extractHasMore(root)
-                                          val stopByTime = (nowMs - oldestOnPage) > TimeHelper.RETENTION_MS && oldestOnPage < nowMs
-                                          if (nextCursor == null || hasMore == false || stopByTime) {
-                                              stopCategory = true
-                                          } else {
-                                              cursor = nextCursor
-                                              page++
-                                              delay(400)
-                                          }
-                                      }
-                                  }
-                              }
-                          } catch (_: Exception) {
-                              delay(1200)
-                              stopCategory = true
-                          }
-                      }
-                      delay(300)
-                  }
-                  onProgress("دریافت خام: ${all.size} آگهی")
-                  all
-              }
-
-              private fun hasPostContent(d: JsonObject): Boolean {
-                  val root = d.obj("data") ?: d
-                  return root.arr("sections") != null ||
-                      root.arr("widget_list") != null ||
-                      root.arr("widgets") != null ||
-                      root.str("title") != null ||
-                      d.str("title") != null
-              }
-
-              // ⭐ سبک‌تر: فقط یک درخواست جزئیات (posts-v2) و در صورت خطا HTML
-              suspend fun verifyCandidate(
-                  raw: RawPost,
-                  nowMs: Long
-              ): VerifyResult = withContext(Dispatchers.IO) {
-                  val cardTextDecoded = decodeUnicodeEscapes(raw.fullText)
-                  val listingText = "${raw.title} ${raw.subtitle} ${cardTextDecoded}"
-
-                  if (filter.isBlockedArea(raw.subtitle) ||
-                      filter.isBlockedArea(raw.title) ||
-                      filter.isBlockedArea(listingText)
-                  ) {
-                      return@withContext VerifyResult.Rejected
-                  }
-
-                  if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
-                      return@withContext VerifyResult.Rejected
-                  }
-                  if (filter.hasBrokerKeyword(listingText)) {
-                      return@withContext VerifyResult.Rejected
-                  }
-                  if (filter.hasExcludedType(listingText)) {
-                      return@withContext VerifyResult.Rejected
-                  }
-
-                  val listingHasLocation = filter.isInAllowedArea(raw.municipalDistrict)
-
-                  val detail = fetchSingleWithRetry { api.getPostDetailsV2(raw.token) }
-                  val detailObj = if (detail != null && hasPostContent(detail)) detail else null
-
-                  if (detailObj == null) {
-                      // تلاش با HTML
-                      val html = fetchHtmlPage(raw.token)
-                      if (html != null) {
-                          val htmlDecoded = decodeUnicodeEscapes(html)
-                          if (htmlDecoded.isNotBlank()) {
-                              if (filter.isBlockedArea(htmlDecoded)) return@withContext VerifyResult.Rejected
-                              if (filter.hasBrokerKeyword(htmlDecoded)) return@withContext VerifyResult.Rejected
-                              if (filter.hasExcludedType(htmlDecoded)) return@withContext VerifyResult.Rejected
-                              val allText = "$listingText $htmlDecoded"
-                              if (filter.isBlockedArea(allText)) return@withContext VerifyResult.Rejected
-                              val hasLocation = listingHasLocation
-                              if (!hasLocation) return@withContext VerifyResult.Rejected
-                              val timeCheck = TimeHelper.isWithinLast7Days(raw.timeHintText, null, nowMs)
-                              if (!timeCheck.first) return@withContext VerifyResult.Rejected
-                              return@withContext VerifyResult.Valid(
-                                  AdItem(
-                                      token = raw.token,
-                                      title = raw.title,
-                                      subtitle = raw.subtitle,
-                                      price = raw.price,
-                                      imageUrl = raw.imageUrl,
-                                      url = "https://divar.ir/v/${raw.token}",
-                                      fullText = allText,
-                                      dealType = raw.dealType,
-                                      createdAtMs = timeCheck.second,
-                                      addedAtMs = nowMs
-                                  )
-                              )
-                          }
-                      }
-                      return@withContext VerifyResult.Retry
-                  }
-
-                  if (isBusinessOrConsultant(detailObj)) {
-                      return@withContext VerifyResult.Rejected
-                  }
-
-                  val info = parseDetail(detailObj)
-                  if (info.isBusiness) return@withContext VerifyResult.Rejected
-
-                  val sellerOnlyText = info.seller
-                  if (sellerOnlyText.isNotBlank() && filter.hasBrokerKeyword(sellerOnlyText)) {
-                      return@withContext VerifyResult.Rejected
-                  }
-
-                  val allText = listOf(
-                      listingText,
-                      info.description,
-                      sellerOnlyText,
-                      info.attributes
-                  ).joinToString(" ").trim()
-
-                  if (filter.isBlockedArea(allText)) return@withContext VerifyResult.Rejected
-                  if (filter.hasBrokerKeyword(allText)) return@withContext VerifyResult.Rejected
-                  if (filter.hasExcludedType(allText)) return@withContext VerifyResult.Rejected
-
-                  val hasLocation = listingHasLocation
-                  if (!hasLocation) return@withContext VerifyResult.Rejected
-
-                  val timeResult = TimeHelper.isWithinLast7Days(
-                      raw.timeHintText,
-                      detailObj,
-                      nowMs
-                  )
-                  if (!timeResult.first) return@withContext VerifyResult.Rejected
-
-                  val finalPrice = when {
-                      !info.priceDisplay.isNullOrBlank() -> info.priceDisplay
-                      raw.price.isNotBlank() -> raw.price
-                      else -> "قیمت نامشخص"
-                  }
-
-                  VerifyResult.Valid(
-                      AdItem(
-                          token = raw.token,
-                          title = raw.title,
-                          subtitle = raw.subtitle,
-                          price = finalPrice,
-                          imageUrl = raw.imageUrl,
-                          url = "https://divar.ir/v/${raw.token}",
-                          fullText = allText,
-                          dealType = raw.dealType,
-                          createdAtMs = timeResult.second,
-                          addedAtMs = nowMs
-                      )
-                  )
-              }
-
-              private fun fetchHtmlPage(token: String): String? {
-                  return try {
-                      val req = Request.Builder()
-                          .url("https://divar.ir/v/$token")
-                          .header("User-Agent", userAgents[Random.nextInt(userAgents.size)])
-                          .header("Accept", "text/html,application/xhtml+xml")
-                          .header("Accept-Language", "fa-IR,fa;q=0.9")
-                          .build()
-                      okHttp.newCall(req).execute().use { resp ->
-                          if (resp.isSuccessful) resp.body?.string() else null
-                      }
-                  } catch (_: Exception) { null }
-              }
-
-              private suspend fun fetchSingleWithRetry(
-                  call: suspend () -> Response<JsonObject>
-              ): JsonObject? {
-                  val delays = listOf(1200L, 2500L)
-                  for (attempt in 0..1) {
-                      try {
-                          val r = call()
-                          if (r.isSuccessful) {
-                              r.body()?.let { return it }
-                          } else if (r.code() == 429 || r.code() in 500..599) {
-                              delay(delays[attempt])
-                              continue
-                          } else {
-                              return null
-                          }
-                      } catch (_: Exception) {
-                          delay(delays[attempt])
-                      }
-                  }
-                  return null
-              }
-
-              private fun isSkippedSection(name: String): Boolean {
-                  val n = name.uppercase()
-                  return n.contains("SIMILAR") || n.contains("SUGGESTED") ||
-                      n.contains("RELATED") || n.contains("SEO") ||
-                      n.contains("BREADCRUMB") || n.contains("FOOTER") ||
-                      n.contains("BANNER")
-              }
-
-              private fun isSellerSection(name: String): Boolean {
-                  val n = name.uppercase()
-                  return n.contains("USER") || n.contains("SELLER") ||
-                      n.contains("CONTACT") || n.contains("PROFILE") ||
-                      n.contains("BUSINESS") || n.contains("AGENCY") ||
-                      n.contains("BRAND") || n.contains("STORE") ||
-                      n.contains("OFFICIAL") || n.contains("REALTOR") ||
-                      n.contains("CONSULTANT") || n.contains("OWNER") ||
-                      n.contains("AGENT") || n.contains("BROKER")
-              }
-
-              private fun collectStringsInto(el: JsonElement, target: MutableList<String>) {
-                  when {
-                      el.isJsonPrimitive -> {
-                          val p = el.asJsonPrimitive
-                          if (p.isString && p.asString.isNotBlank()) {
-                              target.add(decodeUnicodeEscapes(p.asString))
-                          }
-                      }
-                      el.isJsonArray -> el.asJsonArray.forEach { collectStringsInto(it, target) }
-                      el.isJsonObject -> el.asJsonObject.entrySet().forEach { (k, v) ->
-                          val lk = k.lowercase()
-                          if (lk.contains("similar") || lk.contains("suggested") ||
-                              lk.contains("related") || lk.contains("seo") ||
-                              lk.contains("breadcrumb") || lk.contains("footer") ||
-                              lk.contains("banner")
-                          ) return@forEach
-                          collectStringsInto(v, target)
-                      }
-                  }
-              }
-
-              private fun parseDetail(detail: JsonObject): DetailInfo {
-                  val desc = mutableListOf<String>()
-                  val seller = mutableListOf<String>()
-                  val attrs = mutableListOf<String>()
-
-                  val dataRoot = detail.obj("data") ?: detail.obj("post") ?: detail
-
-                  fun processContainer(container: JsonObject) {
-                      container.arr("sections")?.forEach { el ->
-                          if (!el.isJsonObject) return@forEach
-                          val sec = el.asJsonObject
-                          val secName = sec.str("section_name") ?: ""
-                          if (isSkippedSection(secName)) return@forEach
-                          val target = when {
-                              secName.contains("DESCRIPTION", ignoreCase = true) -> desc
-                              isSellerSection(secName) -> seller
-                              else -> attrs
-                          }
-                          collectStringsInto(sec, target)
-                      }
-                      container.arr("widget_list")?.forEach { el ->
-                          if (!el.isJsonObject) return@forEach
-                          val w = el.asJsonObject
-                          val wType = w.str("widget_type") ?: w.str("type") ?: ""
-                          if (isSkippedSection(wType)) return@forEach
-                          val target = when {
-                              wType.contains("DESCRIPTION", ignoreCase = true) -> desc
-                              isSellerSection(wType) -> seller
-                              else -> attrs
-                          }
-                          collectStringsInto(w, target)
-                      }
-                      container.arr("widgets")?.forEach { el ->
-                          if (!el.isJsonObject) return@forEach
-                          val w = el.asJsonObject
-                          val wType = w.str("widget_type") ?: w.str("type") ?: ""
-                          if (isSkippedSection(wType)) return@forEach
-                          val target = when {
-                              wType.contains("DESCRIPTION", ignoreCase = true) -> desc
-                              isSellerSection(wType) -> seller
-                              else -> attrs
-                          }
-                          collectStringsInto(w, target)
-                      }
-                  }
-
-                  processContainer(detail)
-                  if (dataRoot !== detail) processContainer(dataRoot)
-
-                  listOf(
-                      "contact_info", "user", "seller", "business_data", "business",
-                      "profile", "seller_info", "user_info", "contact", "agency",
-                      "owner", "agent", "broker"
-                  ).forEach { key ->
-                      detail.obj(key)?.let { collectStringsInto(it, seller) }
-                      dataRoot.obj(key)?.let { collectStringsInto(it, seller) }
-                  }
-
-                  return DetailInfo(
-                      description = desc.joinToString(" "),
-                      seller = seller.joinToString(" "),
-                      attributes = attrs.joinToString(" "),
-                      priceDisplay = extractPriceDisplay(detail),
-                      isBusiness = isBusinessOrConsultant(detail)
-                  )
-              }
-
-              private fun isBusinessOrConsultant(root: JsonElement): Boolean {
-                  var found = false
-                  val personalWhitelist = setOf(
-                      "personal", "user", "private", "individual",
-                      "normal", "normal_user", "false", "0", "none", "null", "",
-                      "شخصی", "حقیقی", "عادی", "تایید شده", "تأیید شده",
-                      "verified", "identity_verified", "phone_verified",
-                      "real_person", "شخص", "کاربر"
-                  )
-                  val roleKeyTokens = listOf(
-                      "seller_type", "user_type", "account_type",
-                      "seller_account_type", "business_type", "advertiser_type",
-                      "profile_type", "user_role", "account_kind", "seller_kind",
-                      "badge", "badge_type", "user_badge", "seller_badge",
-                      "is_agency", "is_business", "is_consultant", "is_broker",
-                      "agency", "broker", "consultant", "business_data",
-                      "business_badge", "has_business_badge", "official_store",
-                      "brand", "emlak", "realtor", "dealer"
-                  )
-                  val valueBadWords = listOf(
-                      "agency", "broker", "consultant", "real_estate", "realestate",
-                      "emlak", "realtor", "dealer", "official_store", "business",
-                      "املاک", "مشاور املاک", "مشاورین", "پروفایل مشاور", "واسطه", "دلال",
-                      "آژانس", "بنگاه", "هلدینگ", "کد ملک", "کد فایل", "فایلینگ",
-                      "مشاور شما", "راهنمای شما", "کارشناس شما", "کارشناس فروش",
-                      "تیم فروش", "سال سابقه", "سابقه ی رهن", "سابقه رهن",
-                      "سابقه اجاره", "سابقه کار", "فعالیت از", "کارشناس رهن",
-                      "کارشناس ملکی", "کارگزار ملک", "امور ملکی",
-                      "پاسخگویی 24 ساعته", "پاسخگویی شبانه روزی",
-                      "مشاور ملکی", "مشاور رهن", "مشاور فروش",
-                      "همکار محترم", "عدم همکاری", "لطفا بدون واسطه"
-                  )
-                  val textKeys = setOf(
-                      "title", "subtitle", "value", "text", "name",
-                      "label", "description", "caption", "badge_text"
-                  )
-
-                  fun walk(e: JsonElement) {
-                      if (found) return
-                      when {
-                          e.isJsonObject -> {
-                              val o = e.asJsonObject
-                              val sec = (o.str("section_name") ?: o.str("widget_type")
-                                  ?: o.str("type") ?: "").uppercase()
-                              if (sec.contains("SIMILAR") || sec.contains("SUGGESTED") ||
-                                  sec.contains("RELATED") || sec.contains("SEO") ||
-                                  sec.contains("BREADCRUMB")
-                              ) return
-
-                              if (o.has("business_data") || o.has("agency") ||
-                                  o.has("official_store") || o.has("business_badge")
-                              ) {
-                                  val bd = o.get("business_data")
-                                  if (bd != null && !bd.isJsonNull) {
-                                      if (bd.isJsonObject && bd.asJsonObject.size() > 0) {
-                                          found = true
-                                          return
-                                      }
-                                      if (bd.isJsonPrimitive && bd.asJsonPrimitive.isBoolean && bd.asBoolean) {
-                                          found = true
-                                          return
-                                      }
-                                  }
-                                  val ag = o.get("agency")
-                                  if (ag != null && !ag.isJsonNull) {
-                                      if (ag.isJsonObject && ag.asJsonObject.size() > 0) {
-                                          found = true
-                                          return
-                                      }
-                                      if (ag.isJsonPrimitive && ag.asJsonPrimitive.isBoolean && ag.asBoolean) {
-                                          found = true
-                                          return
-                                      }
-                                  }
-                                  val os = o.get("official_store")
-                                  if (os != null && !os.isJsonNull) {
-                                      if (os.isJsonPrimitive && os.asJsonPrimitive.isBoolean && os.asBoolean) {
-                                          found = true
-                                          return
-                                      }
-                                      if (os.isJsonObject && os.asJsonObject.size() > 0) {
-                                          found = true
-                                          return
-                                      }
-                                  }
-                              }
-
-                              o.entrySet().forEach { (k, v) ->
-                                  val lk = k.lowercase()
-                                  if (lk.contains("similar") || lk.contains("suggested") ||
-                                      lk.contains("related") || lk.contains("seo") ||
-                                      lk.contains("breadcrumb") || lk.contains("footer")
-                                  ) return@forEach
-
-                                  val isRoleKey = roleKeyTokens.any { lk.contains(it) }
-                                  val isTextKey = textKeys.contains(lk)
-                                  if ((isRoleKey || isTextKey) && !v.isJsonNull) {
-                                      when {
-                                          v.isJsonPrimitive -> {
-                                              val p = v.asJsonPrimitive
-                                              if (p.isBoolean) {
-                                                  if (isRoleKey && p.asBoolean) found = true
-                                              } else if (p.isNumber) {
-                                                  if (isRoleKey && p.asNumber.toInt() != 0) found = true
-                                              } else if (p.isString) {
-                                                  val rawSv = decodeUnicodeEscapes(p.asString).lowercase().trim()
-                                                  val sv = filter.sanitizeNoBrokerForDetail(rawSv)
-                                                  if (sv.isNotEmpty() && sv !in personalWhitelist) {
-                                                      if (valueBadWords.any { sv.contains(it) }) {
-                                                          found = true
-                                                      }
-                                                  }
-                                              }
-                                          }
-                                          v.isJsonObject -> {
-                                              if (isRoleKey) {
-                                                  val objText = filter.sanitizeNoBrokerForDetail(v.toString().lowercase())
-                                                  if (valueBadWords.any { objText.contains(it) }) {
-                                                      found = true
-                                                  }
-                                              }
-                                          }
-                                          v.isJsonArray -> {
-                                              if (isRoleKey && v.asJsonArray.size() > 0) {
-                                                  val arrText = filter.sanitizeNoBrokerForDetail(v.toString().lowercase())
-                                                  if (valueBadWords.any { arrText.contains(it) }) {
-                                                      found = true
-                                                  }
-                                              }
-                                          }
-                                      }
-                                  }
-                                  walk(v)
-                              }
-                          }
-                          e.isJsonArray -> e.asJsonArray.forEach { walk(it) }
-                      }
-                  }
-                  walk(root)
-                  return found
-              }
-
-              private fun extractPriceDisplay(detail: JsonObject): String? {
-                  val structured = mutableListOf<String>()
-                  fun walk(e: JsonElement) {
-                      when {
-                          e.isJsonObject -> {
-                              val o = e.asJsonObject
-                              val sec = (o.str("section_name") ?: o.str("widget_type") ?: "").uppercase()
-                              if (sec.contains("SIMILAR") || sec.contains("SUGGESTED") || sec.contains("RELATED")) return
-                              val title = decodeUnicodeEscapes(o.str("title") ?: o.str("name") ?: "")
-                              if (title.isNotEmpty() && (
-                                      title.contains("قیمت") || title.contains("ودیعه") ||
-                                      title.contains("رهن") || title.contains("اجاره")
-                                  )
-                              ) {
-                                  o.str("value")?.let { structured.add(decodeUnicodeEscapes(it)) }
-                                  o.str("subtitle")?.let { structured.add(decodeUnicodeEscapes(it)) }
-                                  o.str("text")?.let { structured.add(decodeUnicodeEscapes(it)) }
-                                  o.obj("value")?.str("value")?.let { structured.add(decodeUnicodeEscapes(it)) }
-                              }
-                              o.obj("price")?.str("value")?.let { structured.add(decodeUnicodeEscapes(it)) }
-                              o.entrySet().forEach { (_, v) -> walk(v) }
-                          }
-                          e.isJsonArray -> e.asJsonArray.forEach { walk(it) }
-                      }
-                  }
-                  walk(detail)
-                  val distinct = structured.map { it.trim() }
-                      .filter { it.isNotBlank() && it.length < 120 && PriceParser.looksLikePrice(it) }
-                      .distinct()
-                  if (distinct.isNotEmpty()) return distinct.take(2).joinToString(" | ")
-                  return null
-              }
-
-              private fun parseSearchRaw(root: JsonObject, dealType: DealType): List<RawPost> {
-                  val result = mutableListOf<RawPost>()
-                  val widgetsList = listWidgetsOf(root) ?: return result
-
-                  widgetsList.forEach { el ->
-                      try {
-                          if (!el.isJsonObject) return@forEach
-                          val w = el.asJsonObject
-
-                          val wType = w.str("widget_type")
-                          if (wType != null && wType != "POST_ROW") return@forEach
-
-                          val data = w.obj("data") ?: w
-                          val action = data.obj("action") ?: w.obj("action")
-                          val payload = action?.obj("payload")
-
-                          val token = payload?.str("token")
-                              ?: data.str("token")
-                              ?: w.str("token")
-                              ?: return@forEach
-
-                          val title = decodeUnicodeEscapes(data.str("title") ?: w.str("title") ?: "")
-                          if (title.isBlank()) return@forEach
-
-                          val imageUrl = data.str("image_url") ?: w.str("image_url")
-                          val middleText = decodeUnicodeEscapes(data.str("middle_description_text") ?: "")
-                          val bottomText = decodeUnicodeEscapes(data.str("bottom_description_text") ?: "")
-                          val redText = decodeUnicodeEscapes(data.str("red_text") ?: "")
-
-                          val webInfo = payload?.obj("web_info")
-                          val district = decodeUnicodeEscapes(webInfo?.str("district_persian") ?: "")
-                          val neighborhood = decodeUnicodeEscapes(webInfo?.str("neighborhood_persian") ?: "")
-                          val municipalDistrict = decodeUnicodeEscapes(
-                              webInfo?.str("municipal_district_persian")
-                                  ?: webInfo?.str("municipal_district")
-                                  ?: webInfo?.str("municipality_district")
-                                  ?: webInfo?.str("region_persian")
-                                  ?: webInfo?.str("region")
-                                  ?: webInfo?.str("district_persian")
-                                  ?: ""
-                          )
-
-                          val price = if (middleText.isNotBlank() &&
-                              (PriceParser.looksLikePrice(middleText) || middleText.contains("توافقی"))
-                          ) middleText else "قیمت نامشخص"
-
-                          val timeHint = listOf(redText, bottomText)
-                              .filter { it.isNotBlank() }
-                              .joinToString(" ")
-                          val subtitle = listOf(district, neighborhood)
-                              .filter { it.isNotBlank() }
-                              .joinToString("، ")
-                          val fullText = listOf(title, subtitle, price, timeHint)
-                              .filter { it.isNotBlank() }
-                              .joinToString(" ")
-
-                          result.add(
-                              RawPost(
-                                  token = token,
-                                  title = title,
-                                  subtitle = subtitle,
-                                  price = price,
-                                  imageUrl = imageUrl,
-                                  fullText = fullText,
-                                  timeHintText = timeHint,
-                                  dealType = dealType,
-                                  municipalDistrict = municipalDistrict
-                              )
-                          )
-                      } catch (_: Exception) { }
-                  }
-
-                  return result
-              }
-          }
-
-          sealed class UiState {
-              object Loading : UiState()
-              data class Success(val ads: List<AdItem>, val isRefreshing: Boolean) : UiState()
-              data class Error(val message: String) : UiState()
-          }
-
-          class MainViewModel : ViewModel() {
-              private val repository = DivarRepository()
-              private val _state = MutableStateFlow<UiState>(UiState.Loading)
-              val state: StateFlow<UiState> = _state.asStateFlow()
-
-              private val _progress = MutableStateFlow("در حال آماده‌سازی...")
-              val progress: StateFlow<String> = _progress.asStateFlow()
-
-              private val _newTotalCount = MutableStateFlow(0)
-              val newTotalCount: StateFlow<Int> = _newTotalCount.asStateFlow()
-
-              // ⭐ شناسه ثابت شیراز (تست شده در نسخه قبلی که رهن و اجاره شیراز را می‌آورد)
-              private val SHIRAZ_CITY_ID = "6"
-              private var initialized = false
-              private var pollingJob: Job? = null
-              private var isBusy = false
-
-              fun init(context: Context) {
-                  AdCacheManager.init(context)
-                  if (!initialized) {
-                      initialized = true
-                      viewModelScope.launch {
-                          AdCacheManager.adsFlow.collect { list ->
-                              val now = System.currentTimeMillis()
-                              val valid = list.filter {
-                                  !TimeHelper.isExpired(it, now)
-                              }
-                              val currentState = _state.value
-                              if (currentState is UiState.Success) {
-                                  _state.value = UiState.Success(valid, currentState.isRefreshing)
-                              } else if (valid.isNotEmpty()) {
-                                  _state.value = UiState.Success(valid, false)
-                              }
-                          }
-                      }
-                      viewModelScope.launch {
-                          AdCacheManager.newAdsCountFlow.collect { _newTotalCount.value = it }
-                      }
-                      if (AdCacheManager.adsFlow.value.isNotEmpty()) {
-                          _state.value = UiState.Success(AdCacheManager.adsFlow.value, false)
-                      }
-                      fullRefresh(silent = false)
-                      // چرخه پایش ده‌دقیقه‌ای توسط AdMonitorService اجرا می‌شود.
-                  }
-              }
-
-              fun clearNewBadges() {
-                  AdCacheManager.clearNewBadges()
-              }
-
-              private fun startPolling() {
-                  if (pollingJob != null) return
-                  pollingJob = viewModelScope.launch {
-                      while (isActive) {
-                          delay(10 * 60_000L)
-                          if (!AdCacheManager.isAppForeground) continue
-                          pollNewAds()
-                      }
-                  }
-              }
-
-              fun refresh() {
-                  clearNewBadges()
-                  fullRefresh(silent = false)
-              }
-
-              private fun fullRefresh(silent: Boolean) {
-                  if (isBusy) return
-                  isBusy = true
-                  viewModelScope.launch {
-                      val existingAds = AdCacheManager.adsFlow.value
-                      if (!silent && existingAds.isEmpty()) {
-                          _state.value = UiState.Loading
-                      } else {
-                          _state.value = UiState.Success(existingAds, true)
-                      }
-                      _progress.value = "در حال دریافت آگهی‌های رهن و اجاره شیراز..."
-
-                      try {
-                          val nowMs = System.currentTimeMillis()
-                          val rawPosts = repository.fetchFullSearchRaw(SHIRAZ_CITY_ID) { msg ->
-                              _progress.value = msg
-                          }
-
-                          val toVerify = mutableListOf<DivarRepository.RawPost>()
-                          val filterLocal = AdFilter()
-                          var droppedBroker = 0
-                          var droppedExcluded = 0
-                          var droppedOld = 0
-                          var droppedArea = 0
-                          for (raw in rawPosts) {
-                              if (AdCacheManager.knownTokens.contains(raw.token)) continue
-                              if (AdCacheManager.rejectedTokens.contains(raw.token)) continue
-                              if (filterLocal.isBlockedArea(raw.subtitle) || filterLocal.isBlockedArea(raw.title)) {
-                                  AdCacheManager.markTokenRejected(raw.token)
-                                  droppedArea++
-                                  continue
-                              }
-                              if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
-                                  AdCacheManager.markTokenRejected(raw.token)
-                                  droppedOld++
-                                  continue
-                              }
-                              val listing = "${raw.title} ${raw.subtitle} ${raw.fullText}"
-                              if (filterLocal.hasBrokerKeyword(listing)) {
-                                  AdCacheManager.markTokenRejected(raw.token)
-                                  droppedBroker++
-                                  continue
-                              }
-                              if (filterLocal.hasExcludedType(listing)) {
-                                  AdCacheManager.markTokenRejected(raw.token)
-                                  droppedExcluded++
-                                  continue
-                              }
-                              toVerify.add(raw)
-                          }
-
-                          _progress.value = "خام: ${rawPosts.size} | فیلتر: دلال=$droppedBroker حذف=$droppedExcluded قدیمی=$droppedOld منطقه=$droppedArea | بررسی: ${toVerify.size}"
-
-                          var done = 0
-                          var accepted = 0
-                          val sem = Semaphore(4)
-                          val batchBuffer = mutableListOf<AdItem>()
-
-                          coroutineScope {
-                              toVerify.map { raw ->
-                                  async {
-                                      sem.withPermit {
-                                          delay(200)
-                                          val r = repository.verifyCandidate(raw, nowMs)
-                                          done++
-                                          _progress.value = "بررسی $done/${toVerify.size} | پذیرفته=$accepted"
-                                          when (r) {
-                                              is VerifyResult.Valid -> {
-                                                  synchronized(batchBuffer) {
-                                                      accepted++
-                                                      batchBuffer.add(r.ad)
-                                                      if (batchBuffer.size >= 5) {
-                                                          AdCacheManager.addValidAds(batchBuffer.toList(), fromBackground = silent)
-                                                          batchBuffer.clear()
-                                                      }
-                                                  }
-                                              }
-                                              is VerifyResult.Rejected -> AdCacheManager.markTokenRejected(raw.token)
-                                              is VerifyResult.Retry -> { }
-                                          }
-                                      }
-                                  }
-                              }.awaitAll()
-                          }
-
-                          if (batchBuffer.isNotEmpty()) {
-                              AdCacheManager.addValidAds(batchBuffer.toList(), fromBackground = silent)
-                              batchBuffer.clear()
-                          }
-
-                          val now2 = System.currentTimeMillis()
-                          val finalList = AdCacheManager.adsFlow.value
-                              .filter { !TimeHelper.isExpired(it, now2) }
-                          AdCacheManager.saveCache(finalList)
-                          _progress.value = "خام: ${rawPosts.size} | پذیرفته: $accepted | کل: ${finalList.size}"
-                          _state.value = UiState.Success(finalList, false)
-                      } catch (e: Exception) {
-                          if (_state.value !is UiState.Success) {
-                              _state.value = UiState.Error(e.message ?: "خطای نامشخص")
-                          } else {
-                              val cur = _state.value as UiState.Success
-                              _state.value = cur.copy(isRefreshing = false)
-                          }
-                      } finally {
-                          isBusy = false
-                      }
-                  }
-              }
-
-              private fun pollNewAds() {
-                  if (isBusy) return
-                  isBusy = true
-                  viewModelScope.launch {
-                      try {
-                          val nowMs = System.currentTimeMillis()
-                          val rawPosts = repository.fetchQuickNewCandidates(SHIRAZ_CITY_ID)
-                          val newCandidates = mutableListOf<DivarRepository.RawPost>()
-                          val filterLocal = AdFilter()
-
-                          for (raw in rawPosts) {
-                              if (!AdCacheManager.isKnownOrRejected(raw.token)) {
-                                  if (filterLocal.isBlockedArea(raw.subtitle) || filterLocal.isBlockedArea(raw.title)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  val listing = "${raw.title} ${raw.subtitle} ${raw.fullText}"
-                                  if (filterLocal.hasBrokerKeyword(listing)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  if (filterLocal.hasExcludedType(listing)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  newCandidates.add(raw)
-                              }
-                          }
-
-                          if (newCandidates.isEmpty()) return@launch
-
-                          val sem = Semaphore(4)
-                          val validBuffer = mutableListOf<AdItem>()
-                          coroutineScope {
-                              newCandidates.map { raw ->
-                                  async {
-                                      sem.withPermit {
-                                          delay(200)
-                                          val r = repository.verifyCandidate(raw, nowMs)
-                                          when (r) {
-                                              is VerifyResult.Valid -> {
-                                                  synchronized(validBuffer) { validBuffer.add(r.ad) }
-                                              }
-                                              is VerifyResult.Rejected -> AdCacheManager.markTokenRejected(raw.token)
-                                              is VerifyResult.Retry -> { }
-                                          }
-                                      }
-                                  }
-                              }.awaitAll()
-                          }
-
-                          if (validBuffer.isNotEmpty()) {
-                              AdCacheManager.addValidAds(validBuffer, fromBackground = true)
-                              val latest = AdCacheManager.adsFlow.value
-                              _state.value = UiState.Success(latest, false)
-                          }
-                      } catch (_: Exception) {
-                      } finally {
-                          isBusy = false
-                      }
-                  }
-              }
-
-              fun toggleReviewed(ad: AdItem) {
-                  AdCacheManager.toggleReviewed(ad.token)
-              }
-
-              fun deleteAd(ad: AdItem) {
-                  AdCacheManager.deleteAd(ad.token)
-              }
-
-              override fun onCleared() {
-                  pollingJob?.cancel()
-                  super.onCleared()
-              }
-          }
-
-          class AdMonitorService : Service() {
-              private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-              private val repository = DivarRepository()
-              private val CHANNEL_ID = "asotureh_monitor_channel"
-              private val ALERT_CHANNEL_ID = "asotureh_new_ad_channel"
-              private val NOTIF_ID = 1001
-
-              override fun onCreate() {
-                  super.onCreate()
-                  AdCacheManager.init(applicationContext)
-                  createChannels()
-                  startForeground(NOTIF_ID, buildMonitorNotification())
-                  startPollingLoop()
-              }
-
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun onDestroy() {
-                  serviceScope.cancel()
-                  super.onDestroy()
-              }
-
-              private fun createChannels() {
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                      nm.createNotificationChannel(
-                          NotificationChannel(CHANNEL_ID, "پایش اسطوره", NotificationManager.IMPORTANCE_LOW)
-                      )
-                      val alert = NotificationChannel(
-                          ALERT_CHANNEL_ID, "آگهی شخصی جدید", NotificationManager.IMPORTANCE_HIGH
-                      )
-                      alert.enableVibration(true)
-                      nm.createNotificationChannel(alert)
-                  }
-              }
-
-              private fun buildMonitorNotification(): Notification {
-                  val pi = PendingIntent.getActivity(
-                      this, 0, Intent(this, MainActivity::class.java),
-                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                  )
-                  return NotificationCompat.Builder(this, CHANNEL_ID)
-                      .setContentTitle("اسطوره | پایش آگهی‌های شیراز")
-                      .setContentText("در حال جستجوی آگهی‌های شخصی جدید...")
-                      .setSmallIcon(android.R.drawable.ic_menu_search)
-                      .setContentIntent(pi)
-                      .setOngoing(true)
-                      .build()
-              }
-
-              private fun notifyNewAd(ad: AdItem) {
-                  val pi = PendingIntent.getActivity(
-                      this, 1, Intent(this, MainActivity::class.java),
-                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                  )
-                  val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-                      .setContentTitle("آگهی شخصی جدید (رهن و اجاره)")
-                      .setContentText("${ad.title} • ${ad.price}")
-                      .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setAutoCancel(true)
-                      .setContentIntent(pi)
-                      .build()
-                  try {
-                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                      nm.notify(Random.nextInt(2000, 9999), notif)
-                  } catch (_: Exception) { }
-              }
-
-              private fun startPollingLoop() {
-                  serviceScope.launch {
-                      while (isActive) {
-                          try {
-                              AdCacheManager.pruneExpired()
-                              val nowMs = System.currentTimeMillis()
-                              val rawPosts = repository.fetchQuickNewCandidates("6")
-                              val filterLocal = AdFilter()
-                              val candidates = mutableListOf<DivarRepository.RawPost>()
-                              for (raw in rawPosts) {
-                                  if (AdCacheManager.isKnownOrRejected(raw.token)) continue
-                                  if (filterLocal.isBlockedArea(raw.subtitle) || filterLocal.isBlockedArea(raw.title)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  if (TimeHelper.isDefinitelyOlderThan7Days(raw.timeHintText)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  val listing = "${raw.title} ${raw.subtitle} ${raw.fullText}"
-                                  if (filterLocal.hasBrokerKeyword(listing)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  if (filterLocal.hasExcludedType(listing)) {
-                                      AdCacheManager.markTokenRejected(raw.token)
-                                      continue
-                                  }
-                                  candidates.add(raw)
-                              }
-                              val validBuffer = mutableListOf<AdItem>()
-                              for (raw in candidates) {
-                                  delay(200)
-                                  val r = repository.verifyCandidate(raw, nowMs)
-                                  when (r) {
-                                      is VerifyResult.Valid -> validBuffer.add(r.ad)
-                                      is VerifyResult.Rejected -> AdCacheManager.markTokenRejected(raw.token)
-                                      is VerifyResult.Retry -> { }
-                                  }
-                              }
-                              if (validBuffer.isNotEmpty()) {
-                                  val added = AdCacheManager.addValidAds(validBuffer, fromBackground = true)
-                                  if (added && !AdCacheManager.isAppForeground) {
-                                      notifyNewAd(validBuffer.first())
-                                  }
-                              }
-                          } catch (_: Exception) { }
-                          delay(10 * 60_000L)
-                      }
-                  }
-              }
-          }
-
-          private val LightColors = lightColorScheme(
-              primary = Color(0xFFB71C1C),
-              secondary = Color(0xFF5D4037),
-              surface = Color(0xFFFAFAFA),
-              background = Color(0xFFF5F5F5)
-          )
-          private val DarkColors = darkColorScheme(
-              primary = Color(0xFFEF5350),
-              secondary = Color(0xFFBCAAA4)
-          )
-
-          @Composable
-          fun DivarFilterTheme(content: @Composable () -> Unit) {
-              MaterialTheme(
-                  colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
-                  content = content
-              )
-          }
-
-          @Composable
-          private fun BrandHeader() {
-              val ctx = LocalContext.current
-              Box(
-                  modifier = Modifier
-                      .fillMaxWidth()
-                      .background(
-                          Brush.verticalGradient(
-                              colors = listOf(Color(0xFF7F0000), Color(0xFF9E0000))
-                          )
-                      )
-                      .padding(horizontal = 14.dp, vertical = 10.dp)
-              ) {
-                  Column(Modifier.fillMaxWidth()) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          Image(
-                              painter = painterResource(id = R.drawable.ic_asotureh_logo),
-                              contentDescription = "لوگوی اسطوره",
-                              modifier = Modifier.size(42.dp)
-                          )
-                          Spacer(Modifier.width(10.dp))
-                          Column(Modifier.weight(1f)) {
-                              Text(
-                                  text = "بانک اطلاعات اسطوره",
-                                  color = Color(0xFFFFD54F),
-                                  fontWeight = FontWeight.Bold,
-                                  fontSize = 15.sp
-                              )
-                              Text(
-                                  text = "املاک اسطوره | مناطق ۱، ۴ و ۶ شیراز",
-                                  color = Color.White.copy(alpha = 0.9f),
-                                  fontSize = 11.sp
-                              )
-                          }
-                      }
-                      Spacer(Modifier.height(8.dp))
-                      Row(
-                          modifier = Modifier.fillMaxWidth(),
-                          horizontalArrangement = Arrangement.spacedBy(8.dp)
-                      ) {
-                          Row(
-                              verticalAlignment = Alignment.CenterVertically,
-                              modifier = Modifier
-                                  .weight(1f)
-                                  .clip(RoundedCornerShape(10.dp))
-                                  .background(Color(0x33FFFFFF))
-                                  .clickable {
-                                      ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171163827")))
-                                  }
-                                  .padding(horizontal = 8.dp, vertical = 6.dp)
-                          ) {
-                              Icon(Icons.Default.Phone, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
-                              Spacer(Modifier.width(5.dp))
-                              Text(
-                                  text = "09171163827 عباسی",
-                                  color = Color.White,
-                                  fontSize = 11.sp,
-                                  fontWeight = FontWeight.Medium
-                              )
-                          }
-                          Row(
-                              verticalAlignment = Alignment.CenterVertically,
-                              modifier = Modifier
-                                  .weight(1f)
-                                  .clip(RoundedCornerShape(10.dp))
-                                  .background(Color(0x33FFFFFF))
-                                  .clickable {
-                                      ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:09171047811")))
-                                  }
-                                  .padding(horizontal = 8.dp, vertical = 6.dp)
-                          ) {
-                              Icon(Icons.Default.Phone, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
-                              Spacer(Modifier.width(5.dp))
-                              Text(
-                                  text = "09171047811 جمالی",
-                                  color = Color.White,
-                                  fontSize = 11.sp,
-                                  fontWeight = FontWeight.Medium
-                              )
-                          }
-                      }
-                  }
-              }
-          }
-
-          @OptIn(ExperimentalMaterial3Api::class)
-          @Composable
-          fun MainScreen(viewModel: MainViewModel) {
-              val context = LocalContext.current
-              LaunchedEffect(Unit) { viewModel.init(context) }
-
-              val state by viewModel.state.collectAsState()
-              val progress by viewModel.progress.collectAsState()
-              val newTotal by viewModel.newTotalCount.collectAsState()
-              val listState = rememberLazyListState()
-              var selectedDeal by remember { mutableStateOf(DealType.RENT) }
-
-              Scaffold(
-                  topBar = {
-                      Column {
-                          BrandHeader()
-                          Surface(
-                              color = MaterialTheme.colorScheme.surface,
-                              shadowElevation = 2.dp,
-                              modifier = Modifier.fillMaxWidth()
-                          ) {
-                              Row(
-                                  verticalAlignment = Alignment.CenterVertically,
-                                  modifier = Modifier
-                                      .fillMaxWidth()
-                                      .padding(horizontal = 14.dp, vertical = 8.dp)
-                              ) {
-                                  Column(Modifier.weight(1f)) {
-                                      val total = (state as? UiState.Success)?.ads?.size ?: 0
-                                      Text(
-                                          text = "${selectedDeal.title} شیراز | مناطق ۱، ۴ و ۶",
-                                          fontWeight = FontWeight.Bold,
-                                          fontSize = 15.sp
-                                      )
-                                      Text(
-                                          text = "$total آگهی شخصی",
-                                          fontSize = 11.sp,
-                                          color = Color.Gray
-                                      )
-                                  }
-                                  if (newTotal > 0) {
-                                      Surface(
-                                          color = Color(0xFFD32F2F),
-                                          shape = RoundedCornerShape(20.dp),
-                                          modifier = Modifier.clickable {
-                                              viewModel.clearNewBadges()
-                                              viewModel.refresh()
-                                          }
-                                      ) {
-                                          Text(
-                                              text = "$newTotal جدید",
-                                              color = Color.White,
-                                              fontSize = 11.sp,
-                                              fontWeight = FontWeight.Bold,
-                                              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                          )
-                                      }
-                                      Spacer(Modifier.width(8.dp))
-                                  }
-                                  Surface(
-                                      shape = RoundedCornerShape(20.dp),
-                                      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                                      modifier = Modifier.clickable { viewModel.refresh() }
-                                  ) {
-                                      Icon(
-                                          Icons.Default.Refresh,
-                                          contentDescription = "بروزرسانی",
-                                          tint = MaterialTheme.colorScheme.primary,
-                                          modifier = Modifier
-                                              .padding(8.dp)
-                                              .size(20.dp)
-                                      )
-                                  }
-                              }
-                          }
-                      }
-                  },
-                  containerColor = MaterialTheme.colorScheme.background
-              ) { innerPadding ->
-                  Column(
-                      modifier = Modifier
-                          .fillMaxSize()
-                          .padding(innerPadding)
-                  ) {
-                      val currentSuccess = state as? UiState.Success
-                      if (currentSuccess != null && currentSuccess.isRefreshing) {
-                          Surface(
-                              color = Color(0xFFFFF8E1),
-                              modifier = Modifier.fillMaxWidth()
-                          ) {
-                              Row(
-                                  verticalAlignment = Alignment.CenterVertically,
-                                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                              ) {
-                                  CircularProgressIndicator(
-                                      modifier = Modifier.size(14.dp),
-                                      strokeWidth = 2.dp,
-                                      color = Color(0xFF7F0000)
-                                  )
-                                  Spacer(Modifier.width(8.dp))
-                                  Text(
-                                      text = progress,
-                                      fontSize = 11.sp,
-                                      color = Color(0xFF5D4037),
-                                      maxLines = 1,
-                                      overflow = TextOverflow.Ellipsis
-                                  )
-                              }
-                          }
-                      }
-
-                      TabRow(selectedTabIndex = if (selectedDeal == DealType.RENT) 0 else 1) {
-                          Tab(selected = selectedDeal == DealType.RENT, onClick = { selectedDeal = DealType.RENT }, text = { Text("رهن و اجاره") })
-                          Tab(selected = selectedDeal == DealType.SALE, onClick = { selectedDeal = DealType.SALE }, text = { Text("فروش") })
-                      }
-                      Box(Modifier.weight(1f).fillMaxWidth()) {
-                          when (val s = state) {
-                              is UiState.Loading -> LoadingBox(progress)
-                              is UiState.Error -> ErrorBox(s.message, viewModel::refresh)
-                              is UiState.Success -> AdList(
-                                  s.ads.filter { it.dealType == selectedDeal }, listState,
-                                  viewModel::toggleReviewed, viewModel::deleteAd
-                              )
-                          }
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          private fun LoadingBox(progress: String) {
-              Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                      CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                      Spacer(Modifier.height(12.dp))
-                      Text(progress, fontSize = 13.sp, textAlign = TextAlign.Center)
-                  }
-              }
-          }
-
-          @Composable
-          private fun ErrorBox(message: String, onRetry: () -> Unit) {
-              Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                      Text("خطا در دریافت اطلاعات", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                      Spacer(Modifier.height(6.dp))
-                      Text(message, color = Color.Red, fontSize = 13.sp, textAlign = TextAlign.Center)
-                      Spacer(Modifier.height(14.dp))
-                      Button(onClick = onRetry, shape = RoundedCornerShape(10.dp)) { Text("تلاش مجدد") }
-                  }
-              }
-          }
-
-          @Composable
-          private fun AdList(
-              ads: List<AdItem>,
-              listState: LazyListState,
-              onToggleReviewed: (AdItem) -> Unit,
-              onDelete: (AdItem) -> Unit
-          ) {
-              val sorted = remember(ads) {
-                  ads.sortedWith(
-                      compareBy<AdItem> { it.isReviewed }
-                          .thenByDescending { it.isNew }
-                          .thenByDescending { it.addedAtMs }
-                          .thenByDescending { it.createdAtMs }
-                          .thenByDescending { it.token }
-                  )
-              }
-              if (sorted.isEmpty()) {
-                  Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                          Text("🔍", fontSize = 42.sp)
-                          Spacer(Modifier.height(8.dp))
-                          Text(
-                              "در این دسته هنوز آگهی واجد شرایطی یافت نشد",
-                              color = Color.Gray,
-                              fontSize = 14.sp,
-                              fontWeight = FontWeight.Medium
-                          )
-                          Spacer(Modifier.height(4.dp))
-                          Text(
-                              "دکمه بروزرسانی را بزنید",
-                              color = Color.Gray,
-                              fontSize = 12.sp
-                          )
-                      }
-                  }
-              } else {
-                  LazyColumn(
-                      state = listState,
-                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                      verticalArrangement = Arrangement.spacedBy(8.dp)
-                  ) {
-                      items(sorted, key = { it.token }) { ad ->
-                          AdCard(ad, onToggleReviewed, onDelete)
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          private fun AdCard(ad: AdItem, onToggleReviewed: (AdItem) -> Unit, onDelete: (AdItem) -> Unit) {
-              val ctx = LocalContext.current
-              val cardColor = when {
-                  ad.isReviewed -> Color(0xFFF1F8E9)
-                  ad.isNew -> Color(0xFFFFF8E1)
-                  else -> MaterialTheme.colorScheme.surface
-              }
-              Surface(
-                  modifier = Modifier
-                      .fillMaxWidth()
-                      .clickable {
-                          ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ad.url)))
-                      },
-                  shape = RoundedCornerShape(14.dp),
-                  color = cardColor,
-                  shadowElevation = 2.dp
-              ) {
-                  Row(
-                      modifier = Modifier.padding(10.dp),
-                      verticalAlignment = Alignment.CenterVertically
-                  ) {
-                      if (!ad.imageUrl.isNullOrBlank()) {
-                          AsyncImage(
-                              model = ad.imageUrl,
-                              contentDescription = null,
-                              contentScale = ContentScale.Crop,
-                              modifier = Modifier
-                                  .size(82.dp)
-                                  .clip(RoundedCornerShape(10.dp))
-                                  .background(Color(0xFFEEEEEE))
-                          )
-                          Spacer(Modifier.width(10.dp))
-                      }
-                      Column(Modifier.weight(1f)) {
-                          Row(verticalAlignment = Alignment.CenterVertically) {
-                              if (ad.isReviewed) {
-                                  Icon(
-                                      Icons.Default.CheckCircle,
-                                      contentDescription = "بررسی شده",
-                                      tint = Color(0xFF2E7D32),
-                                      modifier = Modifier.size(16.dp)
-                                  )
-                                  Spacer(Modifier.width(4.dp))
-                              }
-                              if (ad.isNew && !ad.isReviewed) {
-                                  Surface(
-                                      color = Color(0xFFD32F2F),
-                                      shape = RoundedCornerShape(6.dp),
-                                      modifier = Modifier.padding(end = 5.dp)
-                                  ) {
-                                      Text(
-                                          "جدید",
-                                          color = Color.White,
-                                          fontSize = 9.sp,
-                                          fontWeight = FontWeight.Bold,
-                                          modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                      )
-                                  }
-                              }
-                              Text(
-                                  ad.title,
-                                  fontWeight = FontWeight.Bold,
-                                  fontSize = 13.sp,
-                                  maxLines = 2,
-                                  overflow = TextOverflow.Ellipsis,
-                                  modifier = Modifier.weight(1f)
-                              )
-                          }
-                          if (ad.subtitle.isNotBlank()) {
-                              Spacer(Modifier.height(3.dp))
-                              Text(
-                                  ad.subtitle,
-                                  fontSize = 11.sp,
-                                  color = Color.DarkGray,
-                                  maxLines = 1,
-                                  overflow = TextOverflow.Ellipsis
-                              )
-                          }
-                          Spacer(Modifier.height(6.dp))
-                          Row(
-                              verticalAlignment = Alignment.CenterVertically,
-                              modifier = Modifier.fillMaxWidth()
-                          ) {
-                              Surface(
-                                  shape = RoundedCornerShape(6.dp),
-                                  color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                              ) {
-                                  Text(
-                                      ad.price,
-                                      color = MaterialTheme.colorScheme.primary,
-                                      fontWeight = FontWeight.SemiBold,
-                                      fontSize = 11.5.sp,
-                                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                      maxLines = 1,
-                                      overflow = TextOverflow.Ellipsis
-                                  )
-                              }
-                              Spacer(Modifier.weight(1f))
-                              Surface(
-                                  shape = RoundedCornerShape(6.dp),
-                                  color = if (ad.isReviewed) Color(0xFF2E7D32).copy(alpha = 0.1f)
-                                  else MaterialTheme.colorScheme.primary.copy(alpha = 0.06f),
-                                  modifier = Modifier.clickable { onToggleReviewed(ad) }
-                              ) {
-                                  Row(
-                                      verticalAlignment = Alignment.CenterVertically,
-                                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                  ) {
-                                      Icon(
-                                          if (ad.isReviewed) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
-                                          contentDescription = null,
-                                          tint = if (ad.isReviewed) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                                          modifier = Modifier.size(13.dp)
-                                      )
-                                      Spacer(Modifier.width(3.dp))
-                                      Text(
-                                          if (ad.isReviewed) "بررسی شد" else "بررسی",
-                                          fontSize = 10.sp,
-                                          color = if (ad.isReviewed) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                                          fontWeight = FontWeight.Medium
-                                      )
-                                  }
-                              }
-                              Spacer(Modifier.width(6.dp))
-                              Surface(
-                                  shape = RoundedCornerShape(6.dp),
-                                  color = Color(0xFFD32F2F).copy(alpha = 0.08f),
-                                  modifier = Modifier.clickable { onDelete(ad) }
-                              ) {
-                                  Text("حذف", color = Color(0xFFC62828), fontSize = 10.sp,
-                                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
-                              }
-                          }
-                      }
-                  }
-              }
-          }
-
-          class MainActivity : ComponentActivity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                      if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS)
-                          != PackageManager.PERMISSION_GRANTED
-                      ) {
-                          try {
-                              requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
-                          } catch (_: Exception) { }
-                      }
-                  }
-
-                  try {
-                      ContextCompat.startForegroundService(this, Intent(this, AdMonitorService::class.java))
-                  } catch (_: Exception) { }
-
-                  setContent {
-                      DivarFilterTheme {
-                          val vm: MainViewModel = viewModel()
-                          MainScreen(vm)
-                      }
-                  }
-              }
-
-              override fun onResume() {
-                  super.onResume()
-                  AdCacheManager.isAppForeground = true
-              }
-
-              override fun onPause() {
-                  super.onPause()
-                  AdCacheManager.isAppForeground = false
-              }
-          }
-          EOF
-
-      - name: Build APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: divar-shiraz-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+                    holder.btnDelete.setOnClickListener {
+                        listings.remove(item)
+                        filterCurrent()
+                    }
+                }
+                override fun getItemCount() = displayed.size
+            }
+        }
+        EOF
+
+        cat > app/src/main/java/com/example/asouromeh/RefreshWorker.kt << 'EOF'
+        package com.example.asouromeh
+
+        import android.content.Context
+        import androidx.work.Worker
+        import androidx.work.WorkerParameters
+
+        class RefreshWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+            override fun doWork(): Result {
+                // در نسخه بعدی می‌توانیم اینجا فراخوانی API را قرار دهیم
+                return Result.success()
+            }
+        }
+        EOF
+
+        cat > app/src/main/res/layout/activity_main.xml << 'EOF'
+        <?xml version="1.0" encoding="utf-8"?>
+        <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+            android:orientation="vertical"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+            <com.google.android.material.tabs.TabLayout
+                android:id="@+id/tabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#B71C1C"
+                app:tabTextColor="#FFFFFF"
+                app:tabSelectedTextColor="#FFEB3B"
+                xmlns:app="http://schemas.android.com/apk/res-auto"/>
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"/>
+        </LinearLayout>
+        EOF
+
+        cat > app/src/main/res/layout/item_listing.xml << 'EOF'
+        <?xml version="1.0" encoding="utf-8"?>
+        <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <TextView
+                android:id="@+id/tvTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="16sp"
+                android:textStyle="bold"/>
+            <TextView
+                android:id="@+id/tvDesc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="12sp"
+                android:maxLines="4"/>
+            <LinearLayout
+                android:orientation="horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+                <Button
+                    android:id="@+id/btnReview"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="بررسی شد"/>
+                <Button
+                    android:id="@+id/btnDelete"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="حذف"/>
+            </LinearLayout>
+        </LinearLayout>
+        EOF
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Build Debug APK
+      run: ./gradlew assembleDebug
+
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: app-debug-apk
+        path: app/build/outputs/apk/debug/*.apk
